@@ -33,7 +33,7 @@ if ($Package) {
     $out = Join-Path $BuildDir 'package\app'
     Remove-Item $out -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory $out -Force | Out-Null
-    foreach ($f in 'sniffy.js', 'sniffy.wasm', 'qtloader.js', 'qtlogo.svg') { Copy-Item (Join-Path $BuildDir $f) $out }
+    foreach ($f in 'sniffy.js', 'sniffy.wasm', 'qtloader.js', 'sniffy-logo.png') { Copy-Item (Join-Path $BuildDir $f) $out }
     # New script URLs per package: Cloudflare caches .js for hours (same as web-build.yml).
     $v = Get-Date -Format 'yyyyMMddHHmmss'
     $shell = Get-Content (Join-Path $BuildDir 'sniffy.html') -Raw

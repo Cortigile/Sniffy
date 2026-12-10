@@ -45,7 +45,11 @@ void Device::updateGUIDeviceList(QList<DeviceDescriptor> deviceList, bool autoCo
         ++i;
     }
     if(deviceWindow->deviceSelection->count()==0){
+#ifdef Q_OS_WASM
+        deviceWindow->deviceSelection->addOption(tr("Click Scan to choose a COM port"), 0);
+#else
         deviceWindow->deviceSelection->addOption("No devices were found",0);
+#endif
         deviceWindow->deviceConnectButton->setDisabledButton(true,0); //disable connect button
         deviceWindow->deviceConnectButton->setDisabledButton(false,1); //enable scan button
     }else if(deviceWindow->deviceSelection->count()==1 && autoConnectSingle){

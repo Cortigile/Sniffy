@@ -92,6 +92,8 @@ int main(int argc, char *argv[])
     }
 
     MainWindow w;
+#ifndef Q_OS_WASM
     w.show();
+#endif
     return app.exec();
 }

@@ -33,7 +33,14 @@ DeviceWindow::DeviceWindow(QWidget *parent) :
 
     deviceSelection = new WidgetSelection(WidgetSpecification);
     verticalLayoutSpecification->addWidget(deviceSelection);
+#ifdef Q_OS_WASM
+    deviceSelection->addOption(tr("Checking permitted serial ports..."), -1);
+    deviceSelection->setToolTip(tr("Previously permitted ports are checked automatically at startup. "
+                                  "To allow another port, connect your board, click Scan, and choose "
+                                  "its serial/COM port in the browser."));
+#else
     deviceSelection->addOption("Scanning for available devices",-1);
+#endif
 
     deviceConnectButton = new WidgetButtons(WidgetSpecification,2);
     deviceConnectButton->setObjectName("connectbutton");

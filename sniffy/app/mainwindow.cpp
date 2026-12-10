@@ -16,6 +16,8 @@ Right - area for dock widgets
 
 #ifndef Q_OS_WASM
 #include "updates/appupdatemanager.h"
+#else
+#include <emscripten.h>
 #endif
 
 #include "gui/widgetcontrolmodule.h"
@@ -80,6 +82,23 @@ MainWindow::MainWindow(QWidget *parent):
     setupMainWindowComponents();
 
 #ifdef Q_OS_WASM
+    // LoginDialog's earlier connection stores the token before the browser workspace is revealed.
+    connect(authenticator, &Authenticator::authenticationSucceeded, this, [this]() {
+        if (!CustomSettings::hasValidLogin()) {
+            qWarning() << "[Login] Browser startup received an invalid or expired token";
+            EM_ASM({
+                window.sniffyStartup.authenticationFailed("The login token is invalid or expired. Please log in again.");
+            });
+            return;
+        }
+        show();
+        EM_ASM({ window.sniffyStartup.authenticated(); });
+    }, Qt::SingleShotConnection);
+    connect(authenticator, &Authenticator::authenticationFailed, this,
+            [](const QString &, const QString &message) {
+        const QByteArray text = message.toUtf8();
+        EM_ASM({ window.sniffyStartup.authenticationFailed(UTF8ToString($0)); }, text.constData());
+    });
     // The browser app is only reachable by users logged in on the site: sign in from that session.
     QTimer::singleShot(0, authenticator, [this]() { authenticator->checkLogin(QString()); });
 #endif

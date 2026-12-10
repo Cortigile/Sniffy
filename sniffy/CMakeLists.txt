@@ -547,6 +547,12 @@ if(COMMAND qt_finalize_executable)
     qt_finalize_executable(${PROJECT_NAME})
 endif()
 
+if(SNIFFY_PLATFORM_WEB)
+    # Replace Qt's default launch page after target finalization has generated its helpers.
+    configure_file(platform/web/shell.html "${CMAKE_CURRENT_BINARY_DIR}/sniffy.html" COPYONLY)
+    configure_file(graphics/common/logo_gray_full.png "${CMAKE_CURRENT_BINARY_DIR}/sniffy-logo.png" COPYONLY)
+endif()
+
 # Deploy Qt dependencies on Windows
 if(WIN32)
     find_package(Qt6Core REQUIRED)

@@ -26,13 +26,26 @@ works as on desktop.
 
 ## How it works
 
-**Connection.** The Scan button (a user click) shows the browser's port chooser; ports granted earlier
-are re-detected on page load. Each port is probed with `IDN?;`, then the app connects at 921600 baud.
+**Connection.** Previously permitted ports are checked automatically on page load. If no Sniffy board
+is detected, the device list prompts **Click Scan to choose a COM port**. Connect the board, click
+**Scan**, and choose its serial/COM port in the browser's chooser, then click **Connect**. The browser
+requires a user click to grant access to a new port; it cannot show that chooser automatically.
+Each permitted port is probed with `IDN?;`, then the app connects at 921600 baud.
 
 **Login.** The web app is only served to users logged in on the site. It calls
 `scripts/sniffy_web_session.php` (WordPress cookie, same origin), which returns the session's email and
 a nonce. The token request to `sniffy_auth_check_sec.php` then carries the nonce. The server takes the
 email from the session, never from the request. Without a nonce the desktop flow is unchanged.
+
+**Loading screen.** `sniffy/platform/web/shell.html` replaces Qt's default page with a dark Sniffy
+screen. The bar shows Wasm download percentage when an uncompressed content length is available;
+otherwise it stays indeterminate and displays the downloaded MB. It remains indeterminate during
+startup and sign-in. Hardware-themed jokes rotate in parentheses below the status while loading;
+they stop when loading completes and are hidden on errors. The GUI is hidden and non-interactive until Qt is ready and the app has stored
+a valid token (including demo licenses). A startup authentication failure keeps it blocked, shows the
+error, and offers Retry (reload) and Log in (returning to the current app/beta URL). Later token
+renewals retain the existing in-app behavior. This is a startup UX gate, not a replacement for
+server-side authentication or firmware license checks.
 
 **Flashing.** Install/Flash and Mass Erase in *Settings → Firmware* use the desktop flow
 (read UID → compatibility manifest → download UID-patched binary → program) through `WebUsbFlasher`.
@@ -64,6 +77,7 @@ One-time setup: emsdk 3.1.70, Qt 6.9.2 `wasm_singlethread` with qtcharts, and de
 spikes\wasm-webusb\build-wasm.ps1 -Serve     # build and serve http://127.0.0.1:8090/sniffy.html
 spikes\wasm-webusb\build-wasm.ps1 -Package   # build the folder to deploy
 node --test tests/web/stlink/stlink.test.js  # flasher tests (also: -DSNIFFY_BUILD_WEBSTLINK_TESTS=ON)
+node --test tests/web/startup.test.js       # loading, progress and authentication gate
 ```
 
 Always use `dev_server.py` (what `-Serve` starts): it proxies `/scripts/` to sniffylab.com, which a
@@ -76,7 +90,7 @@ Simulators: `spikes/wasm-webusb/mock-serial.js` (fake board) and `mock-usb.js` (
 WordPress root = the folder containing `wp-config.php`.
 
 ```
-<root>/app/      contents of package\app (index.php, .htaccess, app-shell.html, sniffy.js, sniffy.wasm, qtloader.js, qtlogo.svg)
+<root>/app/      contents of package\app (index.php, .htaccess, app-shell.html, sniffy.js, sniffy.wasm, qtloader.js, sniffy-logo.png)
 <root>/scripts/  existing sniffy_*.php + new sniffy_web_session.php + updated sniffy_auth_check_sec.php
 ```
 
@@ -89,11 +103,11 @@ WordPress root = the folder containing `wp-config.php`.
 - Cloudflare caches `.js` in the browser for hours regardless of the `no-cache` from `.htaccess`, so the
   package references `sniffy.js?v=…` and `qtloader.js?v=…` with a new value per build. Always upload
   `app-shell.html` together with the scripts; `sniffy.wasm` is not cached by Cloudflare.
-- Update later by re-uploading `sniffy.js`, `sniffy.wasm`, `qtloader.js` and `app-shell.html`.
+- Update later by re-uploading `sniffy.js`, `sniffy.wasm`, `qtloader.js`, `sniffy-logo.png` and `app-shell.html`.
 
 ### CI/CD
 
-[`web-build.yml`](.github/workflows/web-build.yml) runs the Node flasher tests, builds the Wasm app
+[`web-build.yml`](.github/workflows/web-build.yml) runs the Node startup and flasher tests, builds the Wasm app
 (Qt 6.9.2 `wasm_singlethread` + emsdk 3.1.70, installed by the workflow) and uploads the `sniffy-web-app`
 artifact (the build files, laid out like `<root>/app/`). It runs on PRs and pushes to `master`
 that touch `sniffy/**`, `tests/web/**` or the workflow, and can be started manually.
@@ -117,7 +131,7 @@ FTP secrets (repository secrets in **both** `Cortigile/Sniffy` and `jirik09/LEO_
 | `FTP_WEBAPP_USER` / `FTP_WEBAPP_PWD` | FTP account whose root directory is `<root>/app/` |
 
 Without them the deploy step is skipped with a warning (the build still runs). This repository uploads
-only the build output (`sniffy.js`, `sniffy.wasm`, `qtloader.js`, `qtlogo.svg`, `app-shell.html`). The PHP shell
+only the build output (`sniffy.js`, `sniffy.wasm`, `qtloader.js`, `sniffy-logo.png`, `app-shell.html`). The PHP shell
 (`index.php`, `.htaccess`) lives in `LEO_cube/Web/webapp/` and is deployed to `app/` and `app/beta/` by
 that repository's `deploy-webapp-shell.yml`; run it once before the first Wasm deploy. FTP uploads are not
 atomic, so a visitor loading the app during an upload can briefly get a mismatched `sniffy.js` /

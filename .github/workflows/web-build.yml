@@ -59,7 +59,7 @@ env:
 
 jobs:
   web_tests:
-    name: Web flasher unit tests
+    name: Web unit tests
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -70,8 +70,8 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Run ST-Link flasher tests
-        run: node --test tests/web/stlink/stlink.test.js
+      - name: Run web startup and ST-Link flasher tests
+        run: node --test tests/web/startup.test.js tests/web/stlink/stlink.test.js
 
   wasm:
     name: Build WebAssembly app
@@ -130,12 +130,10 @@ jobs:
           set -euo pipefail
           rm -rf package
           mkdir -p package/app
-          for f in sniffy.js sniffy.wasm qtloader.js sniffy.html; do
+          for f in sniffy.js sniffy.wasm qtloader.js sniffy.html sniffy-logo.png; do
             test -s "build-wasm/$f" || { echo "::error::build-wasm/$f is missing or empty"; exit 1; }
           done
-          cp build-wasm/sniffy.js build-wasm/sniffy.wasm build-wasm/qtloader.js package/app/
-          # Shown by the loading screen while sniffy.wasm downloads.
-          if [ -f build-wasm/qtlogo.svg ]; then cp build-wasm/qtlogo.svg package/app/; fi
+          cp build-wasm/sniffy.js build-wasm/sniffy.wasm build-wasm/qtloader.js build-wasm/sniffy-logo.png package/app/
           cp build-wasm/sniffy.html package/app/app-shell.html
           # Cloudflare caches .js for hours whatever the origin says, which would pair a new sniffy.wasm
           # with a stale sniffy.js. New script URLs per build avoid that; app-shell.html is served by

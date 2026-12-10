@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>Sniffy</title>
+    <style>
+        * { box-sizing: border-box; }
+        html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+        body { background: #17191e; color: #eef0f4; font: 15px/1.6 system-ui, sans-serif; }
+        [hidden] { display: none !important; }
+        #screen { width: 100%; height: 100%; visibility: hidden; }
+        #loading {
+            position: fixed; inset: 0; z-index: 1;
+            display: grid; place-items: center; padding: 24px; overflow: auto;
+            background: radial-gradient(ellipse at top, #252b35, #17191e 70%);
+        }
+        .panel { width: min(100%, 380px); text-align: center; }
+        .logo { display: block; width: 260px; max-width: 80%; height: auto; margin: 0 auto 36px; }
+        h1 { font-size: 19px; font-weight: 500; margin: 0 0 12px; }
+        #status { color: #adb6c5; min-height: 24px; margin: 0 0 6px; overflow-wrap: anywhere; }
+        #motto { color: #919baa; font-size: 13px; font-style: italic; min-height: 42px; margin: 0 0 20px; }
+        progress {
+            display: block; width: 100%; height: 6px; border: 0; border-radius: 6px;
+            overflow: hidden; background: #323945; accent-color: #75c9c8; appearance: none;
+        }
+        progress::-webkit-progress-bar { background: #323945; border-radius: 6px; }
+        progress::-webkit-progress-value { background: #75c9c8; border-radius: 6px; }
+        progress::-moz-progress-bar { background: #75c9c8; border-radius: 6px; }
+        progress:indeterminate {
+            background-image: linear-gradient(90deg, transparent 20%, #75c9c8 50%, transparent 80%);
+            background-size: 200% 100%; animation: loading 2s linear infinite;
+        }
+        progress:indeterminate::-webkit-progress-bar { background: transparent; }
+        @keyframes loading { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+        @media (prefers-reduced-motion: reduce) { progress:indeterminate { animation: none; } }
+        .hint { margin-top: 24px; color: #919baa; font-size: 12px; }
+        #actions { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
+        button, .login {
+            border: 1px solid #596575; border-radius: 6px; padding: 8px 20px;
+            background: #29323e; color: #eef0f4; font: inherit; text-decoration: none; cursor: pointer;
+        }
+        button:hover, .login:hover { background: #354354; }
+        button:focus-visible, .login:focus-visible { outline: 2px solid #75c9c8; outline-offset: 3px; }
+    </style>
+</head>
+<body onload="startSniffy()">
+    <main id="loading" aria-busy="true">
+        <div class="panel">
+            <img class="logo" src="sniffy-logo.png" alt="Sniffy" width="777" height="341">
+            <h1 id="heading">Starting your workspace</h1>
+            <p id="status" role="status" aria-live="polite">Loading Sniffy...</p>
+            <p id="motto" aria-hidden="true"></p>
+            <progress id="progress" max="100" aria-label="Application download"></progress>
+            <div id="actions" hidden>
+                <button type="button" onclick="location.reload()">Retry</button>
+                <a id="login" class="login" hidden>Log in</a>
+            </div>
+            <p class="hint">Your workspace opens after secure sign-in.</p>
+            <noscript>Enable JavaScript to use Sniffy.</noscript>
+        </div>
+    </main>
+    <div id="screen" aria-hidden="true" inert></div>
+
+    <script id="sniffy-startup">
+        const loading = document.querySelector('#loading');
+        const screen = document.querySelector('#screen');
+        const status = document.querySelector('#status');
+        const progress = document.querySelector('#progress');
+        const login = document.querySelector('#login');
+        const motto = document.querySelector('#motto');
+        const mottos = [
+            'Chasing the peripherals...',
+            'Stuck in a DMA traffic jam...',
+            'Bribing the ARM Cortex core...',
+            'Teaching the timers to be on time...',
+            'Overclocking the ADCs. Just little...',
+            'Convincing the bits to behave...',
+            'Waiting for Godot to deliver an interrupt...'
+        ];
+        let mottoIndex = Math.floor(Math.random() * mottos.length);
+        motto.textContent = `(${mottos[mottoIndex]})`;
+        const mottoTimer = setInterval(() => {
+            mottoIndex = (mottoIndex + 1) % mottos.length;
+            motto.textContent = `(${mottos[mottoIndex]})`;
+        }, 4000);
+        let runtimeReady = false;
+        let authenticated = false;
+        let failed = false;
+
+        login.href = '/login/?redirect_to=' + encodeURIComponent(location.href);
+
+        function showError(message, authenticationError = false) {
+            failed = true;
+            clearInterval(mottoTimer);
+            motto.hidden = true;
+            screen.style.visibility = 'hidden';
+            screen.inert = true;
+            screen.setAttribute('aria-hidden', 'true');
+            loading.hidden = false;
+            loading.setAttribute('aria-busy', 'false');
+            document.querySelector('#heading').textContent = 'Unable to start Sniffy';
+            status.textContent = message;
+            progress.hidden = true;
+            document.querySelector('#actions').hidden = false;
+            login.hidden = !authenticationError;
+        }
+
+        function showWorkspace() {
+            if (failed || !runtimeReady || !authenticated) return;
+            clearInterval(mottoTimer);
+            screen.style.visibility = 'visible';
+            screen.inert = false;
+            screen.setAttribute('aria-hidden', 'false');
+            loading.setAttribute('aria-busy', 'false');
+            loading.hidden = true;
+        }
+
+        // C++ signals readiness only after LoginDialog has stored a valid token. No token enters the DOM.
+        window.sniffyStartup = {
+            authenticated() {
+                authenticated = true;
+                showWorkspace();
+            },
+            authenticationFailed(message) {
+                if (!authenticated) showError(message, true);
+            }
+        };
+
+        async function downloadModule() {
+            const response = await fetch('sniffy.wasm', { cache: 'no-cache' });
+            if (!response.ok) throw new Error(`Application download failed (HTTP ${response.status}).`);
+            if (!response.body) throw new Error('The application download is empty.');
+            const encoding = response.headers.get('Content-Encoding');
+            // Content-Length describes compressed bytes, but fetch delivers decompressed chunks.
+            const total = !encoding || encoding === 'identity'
+                ? Number(response.headers.get('Content-Length')) : 0;
+            const reader = response.body.getReader();
+            let received = 0;
+            if (!failed) status.textContent = 'Downloading Sniffy...';
+            const stream = new ReadableStream({
+                async pull(controller) {
+                    try {
+                        const { done, value } = await reader.read();
+                        if (done) {
+                            if (!failed) status.textContent = 'Starting Sniffy...';
+                            progress.removeAttribute('value');
+                            controller.close();
+                            return;
+                        }
+                        received += value.byteLength;
+                        const megabytes = (received / 1048576).toFixed(1);
+                        if (!failed && total > 0 && received <= total) {
+                            progress.value = received / total * 100;
+                            status.textContent = `Downloading Sniffy... ${Math.floor(progress.value)}%`;
+                        } else if (!failed) {
+                            progress.removeAttribute('value');
+                            status.textContent = `Downloading Sniffy... ${megabytes} MB`;
+                        }
+                        controller.enqueue(value);
+                    } catch (error) {
+                        controller.error(error);
+                    }
+                },
+                cancel(reason) { return reader.cancel(reason); }
+            });
+            return WebAssembly.compileStreaming(new Response(stream, {
+                headers: { 'Content-Type': 'application/wasm' }
+            }));
+        }
+
+        async function startSniffy() {
+            try {
+                if (typeof qtLoad !== 'function' || typeof window.sniffy_entry !== 'function')
+                    throw new Error('Could not load the application scripts. Please retry.');
+                await qtLoad({
+                    qt: {
+                        module: downloadModule(),
+                        entryFunction: window.sniffy_entry,
+                        containerElements: [screen],
+                        onLoaded: () => {
+                            if (!failed) status.textContent = 'Signing you in...';
+                        },
+                        onExit: exit => showError(exit.crashed
+                            ? `Sniffy stopped unexpectedly: ${exit.text || 'unknown error'}`
+                            : 'Sniffy closed. Reload the page to start again.')
+                    }
+                });
+                runtimeReady = true;
+                showWorkspace();
+            } catch (error) {
+                console.error('Sniffy startup failed:', error);
+                showError(error.message || String(error));
+            }
+        }
+    </script>
+    <script src="sniffy.js"></script>
+    <script type="text/javascript" src="qtloader.js"></script>
+</body>
+</html>
