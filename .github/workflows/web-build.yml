@@ -112,6 +112,8 @@ jobs:
           echo "Qt (wasm):  ${QT_ROOT_DIR}"
           echo "Qt (host):  ${QT_HOST_PATH}"
           emcc --version | head -n 1
+          # The all_os wasm archives lose the exec bit on their wrapper scripts (qt-cmake, qmake, qtpaths).
+          find "${QT_ROOT_DIR}/bin" -maxdepth 1 -type f -exec chmod +x {} +
           "${QT_ROOT_DIR}/bin/qt-cmake" -G Ninja -S sniffy -B build-wasm \
             -DCMAKE_BUILD_TYPE=Release \
             -DQT_HOST_PATH="${QT_HOST_PATH}" \
