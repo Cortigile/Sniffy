@@ -1,0 +1,46 @@
+# Builds the Sniffy WebAssembly target and serves it on http://127.0.0.1:8090/sniffy.html
+#
+# One-time setup (see WEB_BUILD.md):
+#   - emsdk 3.1.70 installed + activated   (Qt 6.9 requires exactly this Emscripten)
+#   - Qt 6.9.2 "wasm_singlethread" kit with the qtcharts module
+#   - a desktop Qt 6.9.2 kit as QT_HOST_PATH
+param(
+    [string]$Emsdk = 'C:\wasm-dev\emsdk',
+    [string]$QtWasm = 'C:\wasm-dev\Qt\6.9.2\wasm_singlethread',
+    [string]$QtHost = 'C:/Qt/6.9.2/mingw_64',
+    [string]$BuildDir = 'C:\wasm-dev\build-sniffy',
+    [switch]$Serve,
+    [switch]$Package
+)
+$ErrorActionPreference = 'Stop'
+$source = (Resolve-Path (Join-Path $PSScriptRoot '..\..\sniffy')).Path
+$env:EMSDK_QUIET = '1'
+& "$Emsdk\emsdk_env.ps1" | Out-Null
+$ninja = Get-Command ninja -ErrorAction SilentlyContinue
+if (-not $ninja) { $env:PATH = 'C:\Qt\Tools\Ninja;' + $env:PATH }
+$cmake = Get-Command cmake -ErrorAction SilentlyContinue
+if (-not $cmake) { $env:PATH = 'C:\Qt\Tools\CMake_64\bin;' + $env:PATH }
+
+# qt-cmake is a .bat: go through cmd so "-DNAME=value" arguments are not split at "=".
+cmd /c "`"$QtWasm\bin\qt-cmake.bat`" -G Ninja -S `"$source`" -B `"$BuildDir`" -DCMAKE_BUILD_TYPE=Release -DQT_HOST_PATH=$QtHost -DSNIFFY_USE_PCH=OFF"
+if ($LASTEXITCODE -ne 0) { throw 'Wasm configure failed' }
+cmake --build $BuildDir --parallel
+if ($LASTEXITCODE -ne 0) { throw 'Wasm build failed' }
+Write-Host "Built: $BuildDir\sniffy.html"
+
+if ($Package) {
+    # Everything that goes into <wordpress root>/app/ on the web host (see WEB_BUILD.md).
+    $out = Join-Path $BuildDir 'package\app'
+    Remove-Item $out -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory $out -Force | Out-Null
+    foreach ($f in 'sniffy.js', 'sniffy.wasm', 'qtloader.js') { Copy-Item (Join-Path $BuildDir $f) $out }
+    Copy-Item (Join-Path $BuildDir 'sniffy.html') (Join-Path $out 'app-shell.html')
+    $template = Join-Path $PSScriptRoot '..\..\..\LEO_cube\Web\webapp'
+    Copy-Item (Join-Path $template 'index.php') $out
+    Copy-Item (Join-Path $template '.htaccess') $out
+    Write-Host "Package ready: $out"
+}
+
+if ($Serve) {
+    python (Join-Path $PSScriptRoot 'dev_server.py') $BuildDir 8090
+}
