@@ -11,6 +11,7 @@
 #include <QLabel>
 #include <cmath>
 #include "modules/scope/scope.h"
+#include "communication/comms.h"
 
 class ScopeTest : public QObject
 {

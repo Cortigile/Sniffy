@@ -16,7 +16,7 @@
 
 class DeviceMediator;
 class AbstractModule;
-class Comms;
+class ITransport;
 class WidgetDisplay;
 
 // Lightweight JSON-RPC 2.0 server over QLocalServer (named pipe).

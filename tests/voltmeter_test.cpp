@@ -1,6 +1,7 @@
 #include <QtTest>
 #include <QToolButton>
 #include "modules/voltmeter/voltmeter.h"
+#include "communication/comms.h"
 
 class VoltmeterTest : public QObject
 {

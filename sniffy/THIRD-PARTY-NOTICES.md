@@ -30,6 +30,12 @@ This distribution uses the unmodified upstream libusb library as a separate dyna
 
 This distribution uses the unmodified upstream stlink library as a separate dynamic library.
 
+The WebAssembly (browser) build does not link the stlink library. Its WebUSB flasher
+(`platform/web/webstlink.js`) is an independent JavaScript implementation of the ST-Link protocol and
+STM32 flash sequences that follows the stlink sources listed above and embeds the Thumb flash loader
+byte sequences from stlink's `flash_loader.c` unchanged; the same BSD 3-Clause license applies to
+those parts.
+
 ---
 
 ## tinyexpr

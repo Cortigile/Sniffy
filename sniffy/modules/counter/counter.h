@@ -7,7 +7,7 @@
 
 #include "counterwindow.h"
 #include "communication/commands.h"
-#include "communication/comms.h"
+#include "communication/itransport.h"
 #include "math/movingaverage.h"
 #include "../labelformator.h"
 

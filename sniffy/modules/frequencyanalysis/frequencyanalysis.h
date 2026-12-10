@@ -23,7 +23,7 @@ public:
     FrequencyAnalysisModule(AbstractModule *scope, AbstractModule *generator, QObject *parent = nullptr);
     ~FrequencyAnalysisModule() override;
 
-    void setComms(Comms *communication) override;
+    void setComms(ITransport *communication) override;
     void refreshAvailability();
     bool isDiscoveringInputs() const { return inputTimeout.isActive(); }
     void parseInstrumentData(const QByteArray &prefix, const QByteArray &data);

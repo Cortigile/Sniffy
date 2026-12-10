@@ -90,16 +90,31 @@ set(SNIFFY_MIN_QT_VERSION 6.2)
 if(APPLE)
     set(SNIFFY_MIN_QT_VERSION 6.7) # DEPLOY_TOOL_OPTIONS in qt_generate_deploy_app_script
 endif()
-find_package(Qt6 ${SNIFFY_MIN_QT_VERSION} REQUIRED COMPONENTS
-    Core
-    Gui
-    Widgets
-    PrintSupport
-    SerialPort
-    Charts
-    OpenGLWidgets
-    Network
-)
+
+# WebAssembly (Qt for WebAssembly / Emscripten) build: same core + GUI sources, but the
+# transport (Web Serial) and flasher come from platform/web instead of platform/native.
+if(EMSCRIPTEN)
+    set(SNIFFY_PLATFORM_WEB ON)
+    find_package(Qt6 ${SNIFFY_MIN_QT_VERSION} REQUIRED COMPONENTS
+        Core
+        Gui
+        Widgets
+        Charts
+        Network
+    )
+else()
+    set(SNIFFY_PLATFORM_WEB OFF)
+    find_package(Qt6 ${SNIFFY_MIN_QT_VERSION} REQUIRED COMPONENTS
+        Core
+        Gui
+        Widgets
+        PrintSupport
+        SerialPort
+        Charts
+        OpenGLWidgets
+        Network
+    )
+endif()
 
 # Use Qt's standard project setup when available (Qt >= 6.3)
 if(COMMAND qt_standard_project_setup)
@@ -112,6 +127,23 @@ file(GLOB_RECURSE CPP_FILES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/flasher/*.cpp"
 )
 list(FILTER CPP_FILES EXCLUDE REGEX "/(build|build_ninja|cmake-build-debug|CMakeFiles)/")
+# Platform selection: each platform compiles its own transport/flasher/services. Headers are
+# filtered too, because AUTOMOC processes every listed header that contains Q_OBJECT.
+if(SNIFFY_PLATFORM_WEB)
+    # Desktop-only code: QtSerialPort stack, libusb/ST-Link, local-socket agent bridge, installer updater.
+    set(SNIFFY_PLATFORM_EXCLUDES
+        "/communication/(comms|serialLine|serialportreader|serialportwriter|devicescanner)\\.(cpp|h)$"
+        "/flasher/stlink[^/]*\\.(cpp|h)$"
+        "/agentbridge/"
+        "/updates/appupdatemanager\\.(cpp|h)$"
+        "/platform/native/"
+    )
+else()
+    set(SNIFFY_PLATFORM_EXCLUDES "/platform/web/")
+endif()
+foreach(_exclude IN LISTS SNIFFY_PLATFORM_EXCLUDES)
+    list(FILTER CPP_FILES EXCLUDE REGEX "${_exclude}")
+endforeach()
 file(GLOB_RECURSE C_FILES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/*.c"
 )
@@ -125,6 +157,9 @@ file(GLOB_RECURSE HDR_FILES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/*.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/flasher/*.h"
 )
+foreach(_exclude IN LISTS SNIFFY_PLATFORM_EXCLUDES)
+    list(FILTER HDR_FILES EXCLUDE REGEX "${_exclude}")
+endforeach()
 
 set(QRC_FILES)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/graphics.qrc")
@@ -180,8 +215,10 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
     SNIFFY_PROTOCOL_VERSION=${SNIFFY_PROTOCOL_VERSION}
 )
 
-# --- ST-Link & LibUSB Integration ---
-if(WIN32)
+# --- ST-Link & LibUSB Integration (desktop only; the browser build flashes through WebUSB) ---
+if(SNIFFY_PLATFORM_WEB)
+    set(EXTRA_LIBS)
+elseif(WIN32)
     set(LIBUSB_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/libs/libusb")
     set(STLINK_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/libs/stlink")
 
@@ -238,6 +275,27 @@ elseif(UNIX)
     set(EXTRA_LIBS ${STLINK_LIB} PkgConfig::LIBUSB)
 endif()
 
+if(SNIFFY_PLATFORM_WEB)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE SNIFFY_PLATFORM_WEB)
+    target_link_libraries(${PROJECT_NAME} PRIVATE
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Widgets
+        Qt6::Charts
+        Qt6::Network
+    )
+    # Web Serial transport (navigator.serial) and WebUSB ST-Link flasher implemented in JavaScript;
+    # see platform/web/webserial.js, webusbflasher.js (C++ bridges) and webstlink.js (ST-Link driver).
+    target_link_options(${PROJECT_NAME} PRIVATE
+        "--js-library=${CMAKE_CURRENT_SOURCE_DIR}/platform/web/webserial.js"
+        "--js-library=${CMAKE_CURRENT_SOURCE_DIR}/platform/web/webusbflasher.js"
+        "--pre-js=${CMAKE_CURRENT_SOURCE_DIR}/platform/web/webstlink.js"
+    )
+    set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/webserial.js"
+        "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/webusbflasher.js"
+        "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/webstlink.js")
+else()
 target_link_libraries(${PROJECT_NAME} PRIVATE
     Qt6::Core
     Qt6::Gui
@@ -249,6 +307,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     Qt6::Network
     ${EXTRA_LIBS}
 )
+endif()
 
 option(SNIFFY_BUILD_AUTH_TESTS "Build authentication regression tests" OFF)
 if(SNIFFY_BUILD_AUTH_TESTS)
@@ -263,6 +322,27 @@ if(SNIFFY_BUILD_AUTH_TESTS)
     target_include_directories(authenticator_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(authenticator_tests PRIVATE Qt6::Widgets Qt6::Network Qt6::Test)
     add_test(NAME authenticator_tests COMMAND authenticator_tests -o -,txt)
+endif()
+
+option(SNIFFY_BUILD_PROTOCOL_CODEC_TESTS "Build protocol codec unit tests" OFF)
+if(SNIFFY_BUILD_PROTOCOL_CODEC_TESTS)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    enable_testing()
+    add_executable(protocolcodec_tests
+        ../tests/protocolcodec_test.cpp
+        communication/protocolcodec.cpp
+    )
+    target_include_directories(protocolcodec_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(protocolcodec_tests PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME protocolcodec_tests COMMAND protocolcodec_tests -o -,txt)
+endif()
+
+option(SNIFFY_BUILD_WEBSTLINK_TESTS "Register the Node tests of the browser (WebUSB) ST-Link flasher" OFF)
+if(SNIFFY_BUILD_WEBSTLINK_TESTS)
+    find_program(NODE_EXECUTABLE node REQUIRED)
+    enable_testing()
+    add_test(NAME webstlink_tests
+        COMMAND ${NODE_EXECUTABLE} --test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/web/stlink/stlink.test.js)
 endif()
 
 option(SNIFFY_BUILD_SCOPE_TESTS "Build oscilloscope regression tests" OFF)

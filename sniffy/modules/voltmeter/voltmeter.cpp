@@ -44,7 +44,7 @@ QWidget *Voltmeter::getWidget()
     return voltWindow;
 }
 
-void Voltmeter::setComms(Comms *communication)
+void Voltmeter::setComms(ITransport *communication)
 {
     AbstractModule::setComms(communication);
     inputCapabilitiesReceived = false;

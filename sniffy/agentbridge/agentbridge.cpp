@@ -9,7 +9,7 @@
 
 #include "modules/device/device.h"
 #include "modules/device/devicewindow.h"
-#include "communication/comms.h"
+#include "communication/itransport.h"
 #include "communication/commands.h"
 #include "communication/serialLine.h"
 #include "gui/widgetcontrolmodule.h"
@@ -542,9 +542,9 @@ bool AgentBridge::start(const QString &pipeName)
     }
 
     // Tap into raw serial data so we can capture scope frames passively
-    Comms *comms = m_mediator->getComms();
-    if (comms)
-        connect(comms, &Comms::newData, this, &AgentBridge::onRawData, Qt::UniqueConnection);
+    ITransport *transport = m_mediator->getComms();
+    if (transport)
+        connect(transport, &ITransport::newData, this, &AgentBridge::onRawData, Qt::UniqueConnection);
 
     qDebug() << "[AgentBridge] Listening on" << m_server->fullServerName();
     return true;
@@ -1309,14 +1309,14 @@ void AgentBridge::registerHandlers()
         if (cmdStr.isEmpty())
             return QJsonObject{{QStringLiteral("error"), QStringLiteral("Missing 'command'")}, {QStringLiteral("code"), -32602}};
 
-        Comms *comms = m_mediator->getComms();
-        if (!comms)
+        ITransport *transport = m_mediator->getComms();
+        if (!transport)
             return QJsonObject{{QStringLiteral("error"), QStringLiteral("Communication unavailable")}, {QStringLiteral("code"), -32003}};
 
         // Ensure command ends with semicolon (protocol requirement)
         QByteArray raw = cmdStr.toUtf8();
         if (!raw.endsWith(';')) raw.append(';');
-        comms->write(raw);
+        transport->write(raw);
 
         return QJsonObject{{QStringLiteral("ok"), true}};
     };
@@ -1333,11 +1333,11 @@ void AgentBridge::registerHandlers()
         if (module.isEmpty() || feature.isEmpty())
             return QJsonObject{{QStringLiteral("error"), QStringLiteral("Missing prefix/feature")}, {QStringLiteral("code"), -32602}};
 
-        Comms *comms = m_mediator->getComms();
-        if (!comms)
+        ITransport *transport = m_mediator->getComms();
+        if (!transport)
             return QJsonObject{{QStringLiteral("error"), QStringLiteral("Communication unavailable")}, {QStringLiteral("code"), -32003}};
 
-        comms->write(module.toLatin1(), feature.toLatin1(), value);
+        transport->write(module.toLatin1(), feature.toLatin1(), value);
         return QJsonObject{{QStringLiteral("ok"), true}};
     };
 

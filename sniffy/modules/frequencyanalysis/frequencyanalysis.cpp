@@ -89,7 +89,7 @@ FrequencyAnalysisModule::~FrequencyAnalysisModule()
     delete window;
 }
 
-void FrequencyAnalysisModule::setComms(Comms *communication)
+void FrequencyAnalysisModule::setComms(ITransport *communication)
 {
     disableModule();
     watchdog.stop();

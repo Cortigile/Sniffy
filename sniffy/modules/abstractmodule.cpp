@@ -219,7 +219,7 @@ QByteArray AbstractModule::getCommandPrefix()
     return moduleCommandPrefix;
 }
 
-void AbstractModule::setComms(Comms *communication){
+void AbstractModule::setComms(ITransport *communication){
     comm = communication;
     if (!cmd) cmd = new Commands();
     

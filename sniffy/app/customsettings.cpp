@@ -211,6 +211,13 @@ bool CustomSettings::askForSessionRestore(QString device, QWidget *parent)
         return true;
     }
 
+#ifdef Q_OS_WASM
+    // A blocking question needs a nested event loop, which WebAssembly does not support. Settings
+    // live in the page's memory there, so restoring without asking is the safe default.
+    Q_UNUSED(parent)
+    sessionRestoreAnswer = 1;
+    return true;
+#else
     QWidget *dlgParent = parent ? parent : QApplication::activeWindow();
     QMessageBox msgBox(dlgParent);
 
@@ -237,4 +244,5 @@ bool CustomSettings::askForSessionRestore(QString device, QWidget *parent)
     }
     sessionRestoreAnswer = 0;
     return false;
+#endif
 }

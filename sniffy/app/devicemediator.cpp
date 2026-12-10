@@ -1,20 +1,20 @@
 #include "devicemediator.h"
+#include "platform/platformservices.h"
 #include "modules/resourcemanager.h"
 #include <QTimer>
 #include <QThread>
 #include <QStandardPaths>
 #include "auth/authenticator.h"
-#include "flasher/stlinkconnector.h"
 #include "firmware/firmwarecompatibility.h"
 
 DeviceMediator::DeviceMediator(Authenticator *auth, QObject *parent) 
     : QObject(parent), authenticator(auth)
 {
-    communication = new Comms(this);
+    communication = PlatformServices::createTransport(this);
 
     connect(communication, SIGNAL(devicesScaned(QList<DeviceDescriptor>)), this, SLOT(newDeviceList(QList<DeviceDescriptor>)), Qt::QueuedConnection);
-    connect(communication, &Comms::connectionOpened, this, &DeviceMediator::onConnectionOpened);
-    connect(communication, &Comms::connectionClosed, this, &DeviceMediator::onConnectionClosed, Qt::QueuedConnection);
+    connect(communication, &ITransport::connectionOpened, this, &DeviceMediator::onConnectionOpened);
+    connect(communication, &ITransport::connectionClosed, this, &DeviceMediator::onConnectionClosed, Qt::QueuedConnection);
     modules = createModulesList();
 
     connect(device, &Device::ScanDevices, this, &DeviceMediator::ScanDevices);
@@ -113,7 +113,7 @@ void DeviceMediator::newDeviceList(QList<DeviceDescriptor> deviceList)
             const DeviceDescriptor &candidate = deviceList.at(index);
             const bool matchesTarget = firmwareTargetSerial.isEmpty()
                 ? candidate.port == firmwareTarget.port
-                : QSerialPortInfo(candidate.port).serialNumber().trimmed().compare(firmwareTargetSerial, Qt::CaseInsensitive) == 0;
+                : communication->serialNumberForPort(candidate.port).compare(firmwareTargetSerial, Qt::CaseInsensitive) == 0;
             if (matchesTarget && candidate.connType == firmwareTarget.connType) {
                 reconnectFirmwareTarget = false;
                 device->connectDevice(index);
@@ -156,8 +156,8 @@ void DeviceMediator::onConnectionOpened(bool success)
         return;
     }
 
-    connect(communication, &Comms::newData, this, &DeviceMediator::parseData);
-    connect(communication, &Comms::communicationError, this, &DeviceMediator::handleError);
+    connect(communication, &ITransport::newData, this, &DeviceMediator::parseData);
+    connect(communication, &ITransport::communicationError, this, &DeviceMediator::handleError);
 
     pendingDevName = deviceList.at(currentDeviceIndex).deviceName;
     pendingDeviceIndex = currentDeviceIndex;
@@ -238,11 +238,11 @@ void DeviceMediator::prepareFirmwareOperation()
     reconnectFirmwareTarget = false;
     if (isConnected && currentDeviceIndex >= 0 && currentDeviceIndex < deviceList.size()) {
         firmwareTarget = deviceList.at(currentDeviceIndex);
-        firmwareTargetSerial = QSerialPortInfo(firmwareTarget.port).serialNumber().trimmed();
+        firmwareTargetSerial = communication->serialNumberForPort(firmwareTarget.port);
         hasFirmwareTarget = true;
     }
-    StLinkConnector::setPreferredPortHint(hasFirmwareTarget ? firmwareTarget.port : QString(),
-                                        hasFirmwareTarget ? firmwareTargetSerial : QString());
+    PlatformServices::setFlasherTargetHint(hasFirmwareTarget ? firmwareTarget.port : QString(),
+                                           hasFirmwareTarget ? firmwareTargetSerial : QString());
     device->disconnectDevice();
     pendingFirmwareCloseRequest = communication->close(false);
 }
@@ -293,8 +293,8 @@ quint64 DeviceMediator::shutdownConnection(bool restartScanner)
     waitingForTokenAck = false;
     tokenAckTimer->stop();
 
-    disconnect(communication, &Comms::newData, this, &DeviceMediator::parseData);
-    disconnect(communication, &Comms::communicationError, this, &DeviceMediator::handleError);
+    disconnect(communication, &ITransport::newData, this, &DeviceMediator::parseData);
+    disconnect(communication, &ITransport::communicationError, this, &DeviceMediator::handleError);
     return disconnectDevice(restartScanner);
 }
 

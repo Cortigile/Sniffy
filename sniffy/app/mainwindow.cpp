@@ -14,7 +14,9 @@ Right - area for dock widgets
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 
+#ifndef Q_OS_WASM
 #include "updates/appupdatemanager.h"
+#endif
 
 #include "gui/widgetcontrolmodule.h"
 #include "gui/widgetbuttons.h"
@@ -35,6 +37,7 @@ Right - area for dock widgets
 #include <QCoreApplication>
 #include <QPointer>
 #include "gui/toastwidget.h"
+#include "gui/filedialogs.h"
 
 
 MainWindow::MainWindow(QWidget *parent):
@@ -76,6 +79,13 @@ MainWindow::MainWindow(QWidget *parent):
     createModulesWidgets();
     setupMainWindowComponents();
 
+#ifdef Q_OS_WASM
+    // The browser app is only reachable by users logged in on the site: sign in from that session.
+    QTimer::singleShot(0, authenticator, [this]() { authenticator->checkLogin(QString()); });
+#endif
+
+    // The browser build is always current (served by the host) and cannot talk to local IPC clients.
+#ifndef Q_OS_WASM
     appUpdateManager = new AppUpdateManager(this);
     connect(sett, &SettingsDialog::checkForUpdatesRequested, this, [this]() {
         if (appUpdateManager != nullptr) {
@@ -114,6 +124,7 @@ MainWindow::MainWindow(QWidget *parent):
             }
         });
     }
+#endif
 
     connect(sett, &SettingsDialog::firmwareOperationRequested, deviceMediator, &DeviceMediator::prepareFirmwareOperation);
     connect(deviceMediator, &DeviceMediator::firmwareOperationReady, sett, &SettingsDialog::onFirmwareOperationReady);
@@ -126,6 +137,7 @@ MainWindow::MainWindow(QWidget *parent):
     enforceLeftMenuWidth();
 
     // Start the IPC bridge for external AI agent connections
+#ifndef Q_OS_WASM
     agentBridge = new AgentBridge(deviceMediator, this);
     agentBridge->start();
 
@@ -134,6 +146,7 @@ MainWindow::MainWindow(QWidget *parent):
             appUpdateManager->checkForUpdates(false);
         }
     });
+#endif
 }
 
 void MainWindow::restoreInitialGeometryFromNewestSession()
@@ -442,7 +455,13 @@ void MainWindow::setMenuWide(){
     isLeftMenuNarrow = false;
     updateLeftMenuCompact(false);
     if (loginInfo) loginInfo->setCompact(false);
-    if (updateButton) updateButton->setVisible(appUpdateManager && appUpdateManager->hasAvailableUpdate());
+    if (updateButton) {
+#ifndef Q_OS_WASM
+        updateButton->setVisible(appUpdateManager && appUpdateManager->hasAvailableUpdate());
+#else
+        updateButton->setVisible(false);
+#endif
+    }
     enforceLeftMenuWidth();
 }
 
@@ -523,7 +542,7 @@ void MainWindow::resizeEvent(QResizeEvent *event)
 
 void MainWindow::onSettingsSaveSessionRequested()
 {
-    QString fileName = QFileDialog::getSaveFileName(this, "Save session", QDir::homePath(), "Session files (*.json)");
+    QString fileName = FileDialogs::getSaveFileName(this, "Save session", QDir::homePath(), "Session files (*.json)");
     if(fileName.isEmpty()) return;
     saveSessionToFile(fileName, false);
 }
@@ -626,7 +645,7 @@ bool MainWindow::loadSessionJSONFile(const QString &filePath)
 
 void MainWindow::onSettingsLoadSessionRequested()
 {
-    QString fileName = QFileDialog::getOpenFileName(this, "Load session", QDir::homePath(), "Session files (*.json)");
+    QString fileName = FileDialogs::getOpenFileName(this, "Load session", QDir::homePath(), "Session files (*.json)");
     if(fileName.isEmpty()) return;
     
     // Close all modules before loading new session

@@ -1,4 +1,5 @@
 #include "frequencyanalysiswindow.h"
+#include "gui/filedialogs.h"
 #include "graphics/graphics.h"
 #include "gui/widgetbuttons.h"
 #include "gui/widgetdialrange.h"
@@ -1476,7 +1477,7 @@ void FrequencyAnalysisWindow::exportCsv()
 {
     if (m_results.isEmpty())
         return;
-    QString path = QFileDialog::getSaveFileName(this, tr("Export frequency analysis"),
+    QString path = FileDialogs::getSaveFileName(this, tr("Export frequency analysis"),
                                                QStringLiteral("frequency-analysis.csv"),
                                                tr("CSV files (*.csv)"));
     if (path.isEmpty())

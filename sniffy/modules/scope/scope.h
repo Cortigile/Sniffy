@@ -17,7 +17,7 @@
 
 
 #include "communication/commands.h"
-#include "communication/comms.h"
+#include "communication/itransport.h"
 #include "measurement.h"
 #include "meascalculations.h"
 #include "mathcalculations.h"

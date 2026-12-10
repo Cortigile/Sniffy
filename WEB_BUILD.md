@@ -1,0 +1,129 @@
+# Sniffy in the browser (WebAssembly)
+
+The same Qt Widgets GUI and instrument code as the desktop app, compiled with Qt for WebAssembly and
+run in Chromium browsers (Chrome, Edge). The board is reached through **Web Serial** (UART, 921600
+baud) and firmware is flashed through **WebUSB** (ST-Link). The native desktop app stays the primary
+product; there is one codebase and one GUI.
+
+## How it is implemented
+
+Core code depends on interfaces, not on a platform. CMake picks the platform implementation
+(`EMSCRIPTEN` selects `platform/web/`, otherwise `platform/native/`).
+
+| Piece | Where | Role |
+|---|---|---|
+| `ITransport` | `sniffy/communication/itransport.h` | Link to the board. Native: `Comms` (QtSerialPort). Web: `WebTransport` |
+| `ProtocolCodec` | `sniffy/communication/protocolcodec.*` | Command encoding, `CA FE FA DE` frame reassembly, `IDN?;` handshake. Shared, unit-tested |
+| `IFlasher` | `sniffy/flasher/iflasher.h` | Firmware programming. Native: `StLinkFlasher` (libusb/libstlink). Web: `WebUsbFlasher` |
+| `PlatformServices` | `sniffy/platform/platformservices.h` | Factories for the two above |
+| Web Serial bridge | `platform/web/webtransport.*`, `webserial.js` | 64 KB receive buffer, chunks coalesced per event-loop turn, fixed staging buffer |
+| WebUSB flasher | `platform/web/webusbflasher.{h,cpp,js}`, `webstlink.js` | `webstlink.js` is the ST-Link driver and flash programmer (pure JS, no dependencies); the other files bridge it to C++ |
+| `FileDialogs` | `sniffy/gui/filedialogs.h` | File dialogs need a nested event loop (impossible on Wasm); returns "cancelled" there |
+| `ServerEndpoints` | `sniffy/app/serverendpoints.h` | Native: `https://sniffylab.com/scripts/…`; Web: same-origin `/scripts/…` |
+
+The wire protocol is unchanged, so there is no protocol version bump and app/firmware compatibility
+works as on desktop.
+
+## How it works
+
+**Connection.** The Scan button (a user click) shows the browser's port chooser; ports granted earlier
+are re-detected on page load. Each port is probed with `IDN?;`, then the app connects at 921600 baud.
+
+**Login.** The web app is only served to users logged in on the site. It calls
+`scripts/sniffy_web_session.php` (WordPress cookie, same origin), which returns the session's email and
+a nonce. The token request to `sniffy_auth_check_sec.php` then carries the nonce. The server takes the
+email from the session, never from the request. Without a nonce the desktop flow is unchanged.
+
+**Flashing.** Install/Flash and Mass Erase in *Settings → Firmware* use the desktop flow
+(read UID → compatibility manifest → download UID-patched binary → program) through `WebUsbFlasher`.
+`webstlink.js` claims the ST-Link vendor interface (the VCP interface stays free for Web Serial),
+detects the chip, erases only the needed pages, programs (SRAM loader or direct writes per family),
+reads everything back to verify, and resets the target. Before reporting success it clears the MCU's
+halting-debug enable bit and checks it is clear before leaving SWD. Closing the USB interface alone
+can leave an F303 on ST-Link/V2-1 running in debug mode: release firmware then reports `TKN_ACK_DEMO`
+even with a valid full license.
+
+| Board | MCU | Programming |
+|---|---|---|
+| Nucleo-F303RE | F303 | SRAM loader |
+| Nucleo-F401RE, F446RE | F4 | SRAM loader (8-bit at low VDD) |
+| Nucleo-L476RG | L4 | SRAM loader |
+| Nucleo-G474RE | G4 | SRAM loader (L4 loader); `options.directWrites` falls back to direct writes |
+| Nucleo-U575ZI | U5 | direct 16-byte writes |
+| Nucleo-C562RE | C5 | direct 16-byte rows, `BOOT_SEL` option set first |
+
+The Thumb loader bytes and flash sequences follow stlink-org (BSD-3-Clause, see
+`sniffy/THIRD-PARTY-NOTICES.md`).
+
+## Build, test, run
+
+One-time setup: emsdk 3.1.70, Qt 6.9.2 `wasm_singlethread` with qtcharts, and desktop Qt 6.9.2 as
+`QT_HOST_PATH` (paths are parameters of the script).
+
+```powershell
+spikes\wasm-webusb\build-wasm.ps1 -Serve     # build and serve http://127.0.0.1:8090/sniffy.html
+spikes\wasm-webusb\build-wasm.ps1 -Package   # build the folder to deploy
+node --test tests/web/stlink/stlink.test.js  # flasher tests (also: -DSNIFFY_BUILD_WEBSTLINK_TESTS=ON)
+```
+
+Always use `dev_server.py` (what `-Serve` starts): it proxies `/scripts/` to sniffylab.com, which a
+plain `http.server` cannot. For a real login from localhost, set `SNIFFY_WP_COOKIE` to the
+`wordpress_logged_in_*` cookie of a logged-in browser tab.
+Simulators: `spikes/wasm-webusb/mock-serial.js` (fake board) and `mock-usb.js` (fake ST-Link + G474RE).
+
+## Deploying
+
+WordPress root = the folder containing `wp-config.php`.
+
+```
+<root>/app/      contents of package\app (index.php, .htaccess, app-shell.html, sniffy.js, sniffy.wasm, qtloader.js)
+<root>/scripts/  existing sniffy_*.php + new sniffy_web_session.php + updated sniffy_auth_check_sec.php
+```
+
+- HTTPS is required (Web Serial and WebUSB need a secure context).
+- `app/index.php` redirects logged-out visitors to `/login/`; adjust that path if needed.
+- `.htaccess` (Apache/LiteSpeed) sets the `.wasm` MIME type, compression, revalidation and
+  `Permissions-Policy: serial=(self), usb=(self)`. On nginx add equivalents.
+- Security plugins must not send a `Permissions-Policy` that blocks `serial`/`usb`; Cloudflare must not
+  cache `/app/index.php` or `/scripts/*`. Do not embed in an iframe without `allow="serial; usb"`.
+- Update later by re-uploading `sniffy.js`, `sniffy.wasm` and `app-shell.html`.
+
+## Limitations
+
+- **Chromium only** (Web Serial/WebUSB); no Firefox or Safari.
+- `sniffy.wasm` is ~20 MB uncompressed. Single-thread build, so no COOP/COEP headers are needed.
+- **No nested event loops**: `exec()`, static `QMessageBox`/`QFileDialog` abort the app. Done: error
+  boxes, restart notice, licenses, session restore (auto). **Missing:** browser file import/export
+  (sessions, arbitrary-waveform/pattern CSV import, datalog and frequency-analysis CSV export) and the
+  `QMenu::exec` context menus in `widgetchart.cpp` and `widgetdisplay.cpp`.
+- No `QTimeZone` on Wasm (guarded fallbacks in `qcustomplot`). QtCharts OpenGL series render black, so
+  the plot is software-rendered; real-time performance with full scope captures is **not measured**.
+- Not available in the browser: agent bridge (MCP), installer self-update.
+- Flashing: unknown MCUs, TrustZone-enabled U5, read-protected chips and firmware larger than flash are
+  refused with a pointer to the desktop app (RDP regression stays desktop-only).
+- A V2-1 Nucleo (PID `0x374b`) on Windows may need a WinUSB driver on interface 0. Linux needs a udev
+  rule for `0483:*`.
+- Web Serial and WebUSB need a user click for the first device chooser.
+
+## Verification status
+
+| Verified | Not verified |
+|---|---|
+| Wasm build and full GUI in Chromium | Web Serial throughput, loss and latency at 921600 baud on a real board |
+| Web Serial bridge against the simulator | Live scope rendering speed in the browser |
+| ST-Link V3 interface claim + `GET_VERSION` on hardware | Flashing on **any** real board from the browser |
+| Scope draws correctly and speed is fine on a real board (user test) | Download-and-flash through the UI with a real login |
+| Node tests of the flasher against simulated ST-Link and flash controllers (all 7 boards), including F303/V2-1 detach | PHP changes against WordPress (only `php -l` checked) |
+| Mass Erase and Install/Flash start through the UI with the mock ST-Link | Linux, macOS, ST-Link V2-1 |
+
+## Next steps
+
+1. Hardware-test flashing, in this order: G474RE on the STLINK-V3 board, then U575ZI and C562RE
+   (direct writes, option bytes), then a V2-1 board (F303RE/F401RE/F446RE/L476RG). Check the deviations
+   from the desktop code: G4 via the L4 loader, U5 with 16-byte writes, no U5 `PWR_CR1` tweak.
+2. Verify login, device enrolment and the desktop app on a WordPress staging copy; then deploy.
+3. Measure Web Serial at 921600 baud (loss, latency) and scope plot performance on real hardware.
+4. Finish the browser file I/O (`QFileDialog::getOpenFileContent` / `saveFileContent`) and replace the
+   `QMenu::exec` context menus.
+5. Optional: brotli-precompressed `.wasm`, a Linux udev note in the user docs, CI jobs for the Wasm
+   build and the Node tests.

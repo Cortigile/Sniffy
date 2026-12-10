@@ -17,7 +17,9 @@
 #include "auth/logindialog.h"
 #include "gui/widgetlogininfo.h"
 #include "auth/authenticator.h"
+#ifndef Q_OS_WASM
 #include "agentbridge/agentbridge.h"
+#endif
 
 class ToastWidget; // Forward declaration
 class AppUpdateManager;
@@ -49,7 +51,9 @@ private:
     SettingsDialog *sett;
     LoginDialog *logindial;
     Authenticator *authenticator; // Shared authenticator for login and token refresh
+#ifndef Q_OS_WASM
     AgentBridge *agentBridge = nullptr; // IPC bridge for external AI agents
+#endif
     AppUpdateManager *appUpdateManager = nullptr;
 
     bool isLeftMenuNarrow = false; // default to wide menu

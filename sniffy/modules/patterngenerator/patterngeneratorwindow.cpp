@@ -1,4 +1,5 @@
 #include "patterngeneratorwindow.h"
+#include "gui/filedialogs.h"
 #include "ui_patterngeneratorwindow.h"
 
 PatternGeneratorWindow::PatternGeneratorWindow(PatternGeneratorConfig *config, QWidget *parent) : QWidget(parent),
@@ -246,7 +247,7 @@ void PatternGeneratorWindow::runGeneratorCallback()
 void PatternGeneratorWindow::openFileCallback()
 {
     QString fileName;
-    fileName = QFileDialog::getOpenFileName(this, "Select input file", "", "Text files (*.csv *.txt)");
+    fileName = FileDialogs::getOpenFileName(this, "Select input file", "", "Text files (*.csv *.txt)");
     /* TODO: creeate file loader */
 }
 

@@ -1,12 +1,12 @@
 #include "comms.h"
 
-Comms::Comms(QObject *parent) : QObject(parent)
+Comms::Comms(QObject *parent) : ITransport(parent)
 {
     serial = std::make_unique<SerialLine>();
     serialThread = new QThread(this);
 
     serial->moveToThread(serialThread);
-    connect(this,&Comms::dataWrite,serial.get(),&SerialLine::write);
+    connect(this,&ITransport::dataWrite,serial.get(),&SerialLine::write);
     connect(serial.get(),&SerialLine::newMessage,this,&Comms::parseMessage);
     connect(serial.get(),&SerialLine::serialLineError,this,&Comms::errorReceived);
     connect(serial.get(), &SerialLine::connectionOpened, this, [this](bool success) {
@@ -89,48 +89,6 @@ void Comms::finishCloseIfReady(quint64 requestId)
     emit connectionClosed(requestId);
 }
 
-void Comms::write(QByteArray module, QByteArray feature, QByteArray param){
-
-#ifdef DEBUG_COMMS
-    QDateTime date = QDateTime::currentDateTime();
-    qDebug() <<"COMM_WRITE ("<< date.time()<<"):"<< module+":"+feature+":"+param+";";
-#endif
-    emit dataWrite(module+":"+feature+":"+param+";");
-}
-
-void Comms::write(QByteArray module, QByteArray command){
-
-#ifdef DEBUG_COMMS
-    QDateTime date = QDateTime::currentDateTime();
-    qDebug() <<"COMM_WRITE ("<< date.time()<<"):"<< module+":"+command;
-#endif
-    emit dataWrite(module+":"+command+";");
-}
-
-void Comms::write(QByteArray module, QByteArray feature, int param){
-    char tmp[4] = {0};
-    tmp[3] = (param>>24);
-    tmp[2] = (param>>16);
-    tmp[1] = (param>>8);
-    tmp[0] = (param);
-
-#ifdef DEBUG_COMMS
-    QDateTime date = QDateTime::currentDateTime();
-    qDebug() << "COMM_WRITE ("<< date.time()<<"):"<<module+":"+feature+":" << param <<";";
-#endif
-    QByteArray qb(tmp,4);
-    emit dataWrite(module+":"+feature+" "+qb.left(4)+";");
-}
-
-void Comms::write(QByteArray data){
-
-#ifdef DEBUG_COMMS
-    QDateTime date = QDateTime::currentDateTime();
-    qDebug() << "COMM_WRITE ("<< date.time()<<"):"<<data;
-#endif
-    emit dataWrite(data);
-}
-
 void Comms::errorReceived(QByteArray error){
     if (!serialActivityEnabled) return;
     const quint64 requestId = connectionRequest;
@@ -164,5 +122,10 @@ void Comms::parseMessage(QByteArray message){
 bool Comms::getIsOpen() const
 {
     return serial ? serial->getIsOpen() : false;
+}
+
+QString Comms::serialNumberForPort(const QString &port) const
+{
+    return QSerialPortInfo(port).serialNumber().trimmed();
 }
 

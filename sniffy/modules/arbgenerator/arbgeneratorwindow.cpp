@@ -1,4 +1,5 @@
 #include "arbgeneratorwindow.h"
+#include "gui/filedialogs.h"
 #include "ui_arbgeneratorwindow.h"
 
 ArbGeneratorWindow::ArbGeneratorWindow(ArbGeneratorConfig *config, bool isPWMbased, QWidget *parent) :
@@ -372,7 +373,7 @@ void ArbGeneratorWindow::openFileCallback()
 {
     QString fileName;
     int tmp = 0;
-    fileName = QFileDialog::getOpenFileName(this,"Select input file","","Text files (*.csv *.txt)");
+    fileName = FileDialogs::getOpenFileName(this,"Select input file","","Text files (*.csv *.txt)");
     tmp = fileLoader->parseFile(fileName);
     for (int i = 0;i<fileLoader->getNumChannels();i++){
         if(fileLoader->isSamplerateDefined()){

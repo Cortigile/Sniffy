@@ -1,4 +1,5 @@
 #include "authenticator.h"
+#include "app/serverendpoints.h"
 
 #include <QNetworkRequest>
 #include <QUrl>
@@ -107,23 +108,91 @@ void Authenticator::startRequest(const QString &email, const QString &deviceName
     qDebug() << "[Auth] Starting" << "request for" << email 
                 << "Device:" << deviceName << "MCU_ID:" << mcuId 
                 << "Session:" << currentSessionId;
-    
+
+#ifdef Q_OS_WASM
+    // Browser build: the WordPress session is the login. Ask the site who that is, then request the token.
+    Q_UNUSED(email)
+    requestWebSession(deviceName, mcuId);
+#else
+    postAuthRequest(email, deviceName, mcuId);
+#endif
+}
+
+#ifdef Q_OS_WASM
+void Authenticator::requestWebSession(const QString &deviceName, const QString &mcuId)
+{
+    QNetworkRequest req(ServerEndpoints::script(QStringLiteral("sniffy_web_session.php")));
+    req.setAttribute(QNetworkRequest::UseCredentialsAttribute, true); // send the WordPress cookies
+    req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
+
+    if (authenticationSentManual == true && currentSessionId.isEmpty()) {
+        emit requestStarted();
+    }
+
+    currentReply = networkManager->get(req);
+    currentReply->setProperty("sniffyKind", QStringLiteral("webSession"));
+    currentReply->setProperty("sniffyDevice", deviceName);
+    currentReply->setProperty("sniffyMcu", mcuId);
+    if (timeoutTimer) timeoutTimer->start();
+}
+
+void Authenticator::handleWebSessionReply(QNetworkReply *reply)
+{
+    const QString deviceName = reply->property("sniffyDevice").toString();
+    const QString mcuId = reply->property("sniffyMcu").toString();
+    const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const bool transportOk = reply->error() == QNetworkReply::NoError && httpStatus == 200;
+    const QString transportError = reply->errorString();
+    const QJsonObject session = QJsonDocument::fromJson(reply->readAll()).object();
+    reply->deleteLater();
+    currentReply = nullptr;
+
+    if (!transportOk) {
+        if (pollTimer->isActive()) stopPolling(); else emit requestFinished();
+        emit authenticationFailed(QStringLiteral("network-error:%1").arg(transportError),
+                                  QStringLiteral("Network error: %1").arg(transportError));
+        return;
+    }
+    if (!session.value(QStringLiteral("logged_in")).toBool()) {
+        if (pollTimer->isActive()) stopPolling(); else emit requestFinished();
+        emit authenticationFailed(QStringLiteral("web-login-required"),
+                                  QObject::tr("Not logged in. Log in on www.sniffylab.com, then reload this page."));
+        return;
+    }
+
+    webNonce = session.value(QStringLiteral("nonce")).toString();
+    const QString sessionEmail = session.value(QStringLiteral("email")).toString();
+    if (authenticationSentManual) pendingManualEmail = sessionEmail;
+    postAuthRequest(sessionEmail, deviceName, mcuId);
+}
+#endif
+
+void Authenticator::postAuthRequest(const QString &email, const QString &deviceName, const QString &mcuId)
+{
     // Use auth_check for renewal or polling, auth_start is only used from browser
-    QUrl authUrl(QStringLiteral("https://sniffylab.com/scripts/sniffy_auth_check_sec.php"));
+    QUrl authUrl = ServerEndpoints::script(QStringLiteral("sniffy_auth_check_sec.php"));
     
     QUrlQuery query;
     query.addQueryItem("email", email);
     if (!deviceName.isEmpty()) query.addQueryItem("Device_name", deviceName);
     if (!mcuId.isEmpty()) query.addQueryItem("MCU_ID", mcuId);
     if (!currentSessionId.isEmpty()) query.addQueryItem("session_id", currentSessionId);
+#ifdef Q_OS_WASM
+    // The server takes the identity from the WordPress session; the nonce proves this request is ours.
+    query.addQueryItem("web_nonce", webNonce);
+#endif
     
     QNetworkRequest req(authUrl);
+#ifdef Q_OS_WASM
+    req.setAttribute(QNetworkRequest::UseCredentialsAttribute, true);
+#else
     const QString userAgent = QString("sniffy/1.0 (%1; %2; %3; %4)")
             .arg(QSysInfo::machineHostName())
             .arg(QSysInfo::productType())
             .arg(QSysInfo::productVersion())
             .arg(QSysInfo::currentCpuArchitecture());
     req.setHeader(QNetworkRequest::UserAgentHeader, userAgent);
+#endif
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/x-www-form-urlencoded");
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
 
@@ -170,6 +239,12 @@ void Authenticator::onFinished(QNetworkReply *reply)
 {
     if (timeoutTimer) timeoutTimer->stop();
     if (reply != currentReply) { reply->deleteLater(); return; }
+#ifdef Q_OS_WASM
+    if (reply->property("sniffyKind").toString() == QLatin1String("webSession")) {
+        handleWebSessionReply(reply);
+        return;
+    }
+#endif
     currentReply = nullptr;
     bool forceReconnect = authenticationSentManual;
     
