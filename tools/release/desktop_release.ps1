@@ -1,6 +1,8 @@
 param(
     [string]$Remote = "origin",
     [string]$Generator = "Ninja",
+    # Creates a pre-release tag desktop-vX.Y.Z-<suffix>, e.g. -Prerelease rc.1 (alpha.N, beta.N or rc.N)
+    [string]$Prerelease = "",
     [switch]$BuildCheck,
     [switch]$SkipBuildCheck,
     [switch]$SkipPush
@@ -14,6 +16,10 @@ if ($BuildCheck -and $SkipBuildCheck) {
     throw "Use either -BuildCheck or -SkipBuildCheck, not both."
 }
 
+if ($Prerelease -and $Prerelease -notmatch '^(alpha|beta|rc)\.[0-9]+$') {
+    throw "-Prerelease must look like alpha.N, beta.N or rc.N (for example rc.1), got '$Prerelease'."
+}
+
 $runBuildCheck = $BuildCheck
 if ($SkipBuildCheck) {
     Write-Warning "-SkipBuildCheck is no longer needed because local desktop build preflight is opt-in. Use -BuildCheck when you want a local validation build."
@@ -22,6 +28,10 @@ if ($SkipBuildCheck) {
 $repoRoot = Get-ReleaseRepoRoot
 $version = Get-ReleaseVersion -Component "desktop"
 $tag = Get-ReleaseTag -Component "desktop"
+if ($Prerelease) {
+    $version = "$version-$Prerelease"
+    $tag = "$tag-$Prerelease"
+}
 
 Push-Location $repoRoot
 try {

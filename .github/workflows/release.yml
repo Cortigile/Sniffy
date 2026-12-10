@@ -3,7 +3,11 @@ name: Release Installer
 on:
   push:
     tags:
-      - 'desktop-v*' # Trigger on tags like desktop-v1.0.0, desktop-v2.3.4
+      # Stable:      desktop-v1.0.0
+      # Pre-release: desktop-v1.0.0-rc.1, desktop-v1.0.0-beta.2, desktop-v1.0.0-alpha.1
+      #              (GitHub pre-release, hidden from the website and the in-app updater,
+      #               web app goes to the beta/ staging folder)
+      - 'desktop-v*'
   workflow_dispatch:    
 permissions:
   contents: write
@@ -21,6 +25,8 @@ jobs:
       mcp_tag: ${{ steps.versions.outputs.mcp_tag }}
       desktop_version: ${{ steps.versions.outputs.desktop_version }}
       desktop_tag: ${{ steps.versions.outputs.desktop_tag }}
+      is_prerelease: ${{ steps.release_tag.outputs.is_prerelease }}
+      release_version: ${{ steps.release_tag.outputs.release_version }}
       last_tag: ${{ steps.diff.outputs.last_tag }}
 
     steps:
@@ -73,13 +79,27 @@ jobs:
           PY
 
       - name: Validate desktop release tag
+        id: release_tag
         shell: bash
+        env:
+          DESKTOP_VERSION: ${{ steps.versions.outputs.desktop_version }}
         run: |
           set -euo pipefail
-          if [ "${GITHUB_REF_NAME}" != "${{ steps.versions.outputs.desktop_tag }}" ]; then
-            echo "Triggered desktop tag ${GITHUB_REF_NAME} does not match tools/release/versions.toml (${{ steps.versions.outputs.desktop_tag }})"
+          tag_regex='^desktop-v([0-9]+\.[0-9]+\.[0-9]+)(-(alpha|beta|rc)\.[0-9]+)?$'
+          if [[ ! "${GITHUB_REF_NAME}" =~ $tag_regex ]]; then
+            echo "Tag ${GITHUB_REF_NAME} is not desktop-vX.Y.Z or desktop-vX.Y.Z-(alpha|beta|rc).N"
             exit 1
           fi
+          if [ "${BASH_REMATCH[1]}" != "${DESKTOP_VERSION}" ]; then
+            echo "Triggered desktop tag ${GITHUB_REF_NAME} does not match tools/release/versions.toml (desktop-v${DESKTOP_VERSION}[-rc.N])"
+            exit 1
+          fi
+          if [ -n "${BASH_REMATCH[2]}" ]; then
+            echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "release_version=${GITHUB_REF_NAME#desktop-v}" >> "$GITHUB_OUTPUT"
 
       - name: Validate MCP release metadata
         shell: bash
@@ -239,16 +259,13 @@ jobs:
           cpack -C Release -V
         shell: bash
 
-      - name: Derive desktop release version
-        shell: bash
-        run: echo "SNIFFY_DESKTOP_VERSION=${{ needs.release_plan.outputs.desktop_version }}" >> "$GITHUB_ENV"
-
       - name: Upload Release Assets
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
           tag_name: ${{ github.ref_name }}
-          name: Sniffy Desktop ${{ env.SNIFFY_DESKTOP_VERSION }}
+          name: Sniffy Desktop ${{ needs.release_plan.outputs.release_version }}
+          prerelease: ${{ needs.release_plan.outputs.is_prerelease == 'true' }}
           files: |
             build/Sniffy-*.exe
             build/*.msi
@@ -263,7 +280,19 @@ jobs:
     uses: ./.github/workflows/macos-build.yml
     with:
       publish: true
-      release_name: Sniffy Desktop ${{ needs.release_plan.outputs.desktop_version }}
+      prerelease: ${{ needs.release_plan.outputs.is_prerelease == 'true' }}
+      release_name: Sniffy Desktop ${{ needs.release_plan.outputs.release_version }}
+
+  build_web:
+    name: Build and deploy web app
+    needs: release_plan
+    uses: ./.github/workflows/web-build.yml
+    with:
+      deploy: ${{ needs.release_plan.outputs.is_prerelease == 'true' && 'beta' || 'stable' }}
+    secrets:
+      FTP_SERVER: ${{ secrets.FTP_SERVER }}
+      FTP_WEBAPP_USER: ${{ secrets.FTP_WEBAPP_USER }}
+      FTP_WEBAPP_PWD: ${{ secrets.FTP_WEBAPP_PWD }}
 
   manual_pdf:
     name: Build ${{ matrix.manual.language }} release manual PDF
@@ -346,11 +375,14 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           files: manual_artifacts/*.pdf
+          prerelease: ${{ needs.release_plan.outputs.is_prerelease == 'true' }}
           overwrite_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # Pre-releases must not change the public manuals.
       - name: Upload manual PDFs to external server (FTP)
+        if: needs.release_plan.outputs.is_prerelease != 'true'
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
@@ -426,7 +458,8 @@ jobs:
       - mcp_package
       - build
       - build_macos
-    if: needs.release_plan.outputs.changed == 'true'
+    # The MCP package is only built (not published) for desktop pre-releases.
+    if: needs.release_plan.outputs.changed == 'true' && needs.release_plan.outputs.is_prerelease != 'true'
 
     steps:
       - name: Checkout repository

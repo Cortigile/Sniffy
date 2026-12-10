@@ -88,6 +88,38 @@ WordPress root = the folder containing `wp-config.php`.
   cache `/app/index.php` or `/scripts/*`. Do not embed in an iframe without `allow="serial; usb"`.
 - Update later by re-uploading `sniffy.js`, `sniffy.wasm` and `app-shell.html`.
 
+### CI/CD
+
+[`web-build.yml`](.github/workflows/web-build.yml) runs the Node flasher tests, builds the Wasm app
+(Qt 6.9.2 `wasm_singlethread` + emsdk 3.1.70, installed by the workflow) and uploads the `sniffy-web-app`
+artifact (the four build files, laid out like `<root>/app/`). It runs on PRs and pushes to `master`
+that touch `sniffy/**`, `tests/web/**` or the workflow, and can be started manually.
+
+| Trigger | Result |
+|---|---|
+| PR, push to `master` | build + tests, no deploy |
+| Tag `desktop-vX.Y.Z` | build + tests, FTP deploy to `<root>/app/` (**live**) |
+| Tag `desktop-vX.Y.Z-rc.N` (also `-beta.N`, `-alpha.N`) | build + tests, FTP deploy to `<root>/app/beta/` |
+| Manual run, `deploy` = `none` / `beta` / `stable` | `stable` is refused unless the ref is a stable `desktop-vX.Y.Z` tag, `beta` works from any ref (test a branch build at `/app/beta/`) |
+
+The release workflow ([`release.yml`](.github/workflows/release.yml)) calls it, so the web app is
+deployed together with the desktop release. Pre-release tags are GitHub pre-releases and never reach
+the stable web app, the downloads page or the in-app updater.
+
+FTP secrets (repository secrets in **both** `Cortigile/Sniffy` and `jirik09/LEO_cube`):
+
+| Secret | Value |
+|---|---|
+| `FTP_SERVER` | FTP host (already used by the other deploys) |
+| `FTP_WEBAPP_USER` / `FTP_WEBAPP_PWD` | FTP account whose root directory is `<root>/app/` |
+
+Without them the deploy step is skipped with a warning (the build still runs). This repository uploads
+only the build output (`sniffy.js`, `sniffy.wasm`, `qtloader.js`, `app-shell.html`). The PHP shell
+(`index.php`, `.htaccess`) lives in `LEO_cube/Web/webapp/` and is deployed to `app/` and `app/beta/` by
+that repository's `deploy-webapp-shell.yml`; run it once before the first Wasm deploy. FTP uploads are not
+atomic, so a visitor loading the app during an upload can briefly get a mismatched `sniffy.js` /
+`sniffy.wasm` pair (a reload fixes it).
+
 ## Limitations
 
 - **Chromium only** (Web Serial/WebUSB); no Firefox or Safari.
@@ -125,5 +157,4 @@ WordPress root = the folder containing `wp-config.php`.
 3. Measure Web Serial at 921600 baud (loss, latency) and scope plot performance on real hardware.
 4. Finish the browser file I/O (`QFileDialog::getOpenFileContent` / `saveFileContent`) and replace the
    `QMenu::exec` context menus.
-5. Optional: brotli-precompressed `.wasm`, a Linux udev note in the user docs, CI jobs for the Wasm
-   build and the Node tests.
+5. Optional: brotli-precompressed `.wasm` and a Linux udev note in the user docs.

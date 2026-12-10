@@ -1,0 +1,213 @@
+name: Web (WebAssembly) build
+
+# Builds the Qt for WebAssembly app and optionally deploys it to the website by FTP.
+#
+#   deploy=none    build + tests only (default for PRs, pushes and manual runs)
+#   deploy=beta    upload to <app root>/beta/   (staging, any ref allowed for manual runs)
+#   deploy=stable  upload to <app root>/        (only from a stable desktop-vX.Y.Z tag)
+#
+# The FTP account (FTP_WEBAPP_USER) is rooted at the web app directory (<wordpress root>/app/).
+# This workflow uploads only the build outputs. The PHP shell (index.php, .htaccess) is
+# deployed by the LEO_cube repository (deploy-webapp-shell.yml).
+
+on:
+  workflow_call:
+    inputs:
+      deploy:
+        description: 'FTP target: none, beta or stable'
+        type: string
+        default: none
+    secrets:
+      FTP_SERVER:
+        required: false
+      FTP_WEBAPP_USER:
+        required: false
+      FTP_WEBAPP_PWD:
+        required: false
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: 'FTP target (stable requires a stable desktop-vX.Y.Z tag ref)'
+        type: choice
+        options:
+          - none
+          - beta
+          - stable
+        default: none
+  pull_request:
+    paths:
+      - 'sniffy/**'
+      - 'tests/web/**'
+      - 'tools/release/versions.toml'
+      - '.github/workflows/web-build.yml'
+  push:
+    branches:
+      - master
+    paths:
+      - 'sniffy/**'
+      - 'tests/web/**'
+      - 'tools/release/versions.toml'
+      - '.github/workflows/web-build.yml'
+
+permissions:
+  contents: read
+
+env:
+  QT_VERSION: '6.9.2'
+  # Qt 6.9 is built against this exact Emscripten version.
+  EMSDK_VERSION: '3.1.70'
+
+jobs:
+  web_tests:
+    name: Web flasher unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run ST-Link flasher tests
+        run: node --test tests/web/stlink/stlink.test.js
+
+  wasm:
+    name: Build WebAssembly app
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # For wasm targets the action also installs the matching desktop Qt and exports QT_HOST_PATH.
+      - name: Install Qt for WebAssembly
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: all_os
+          target: wasm
+          arch: wasm_singlethread
+          modules: 'qtcharts'
+          cache: true
+
+      - name: Setup Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: ${{ env.EMSDK_VERSION }}
+          actions-cache-folder: emsdk-cache
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+
+      - name: Configure
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Qt (wasm):  ${QT_ROOT_DIR}"
+          echo "Qt (host):  ${QT_HOST_PATH}"
+          emcc --version | head -n 1
+          "${QT_ROOT_DIR}/bin/qt-cmake" -G Ninja -S sniffy -B build-wasm \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQT_HOST_PATH="${QT_HOST_PATH}" \
+            -DSNIFFY_USE_PCH=OFF
+
+      - name: Build
+        run: cmake --build build-wasm --parallel
+
+      # The Qt-generated sniffy.html is only a template; the PHP shell (index.php) serves it
+      # after the login check, so it is deployed as app-shell.html.
+      - name: Package web app
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf package
+          mkdir -p package/app
+          for f in sniffy.js sniffy.wasm qtloader.js sniffy.html; do
+            test -s "build-wasm/$f" || { echo "::error::build-wasm/$f is missing or empty"; exit 1; }
+          done
+          cp build-wasm/sniffy.js build-wasm/sniffy.wasm build-wasm/qtloader.js package/app/
+          cp build-wasm/sniffy.html package/app/app-shell.html
+          ls -l package/app
+
+      - name: Upload web app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sniffy-web-app
+          path: package/app/
+          if-no-files-found: error
+          retention-days: 14
+
+  deploy:
+    name: Deploy web app (${{ inputs.deploy }})
+    needs:
+      - web_tests
+      - wasm
+    if: inputs.deploy == 'beta' || inputs.deploy == 'stable'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: webapp-deploy-${{ inputs.deploy }}
+      cancel-in-progress: false
+    env:
+      DEPLOY_TARGET: ${{ inputs.deploy }}
+      FTP_SERVER: ${{ secrets.FTP_SERVER }}
+      FTP_WEBAPP_USER: ${{ secrets.FTP_WEBAPP_USER }}
+      FTP_WEBAPP_PWD: ${{ secrets.FTP_WEBAPP_PWD }}
+
+    steps:
+      - name: Resolve deploy target
+        id: target
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$DEPLOY_TARGET" in
+            stable)
+              if [[ ! "$GITHUB_REF" =~ ^refs/tags/desktop-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                echo "::error::Stable web deploys are only allowed from a stable desktop-vX.Y.Z tag (ref: $GITHUB_REF). Use deploy=beta for other refs."
+                exit 1
+              fi
+              echo "server_dir=./" >> "$GITHUB_OUTPUT"
+              ;;
+            beta)
+              echo "server_dir=./beta/" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::error::Unsupported deploy target '$DEPLOY_TARGET'"
+              exit 1
+              ;;
+          esac
+
+      - name: Check FTP deploy secrets
+        id: gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${FTP_SERVER}" ] && [ -n "${FTP_WEBAPP_USER}" ] && [ -n "${FTP_WEBAPP_PWD}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Skipping web deploy because FTP_SERVER, FTP_WEBAPP_USER or FTP_WEBAPP_PWD is not configured."
+          fi
+
+      - name: Download web app artifact
+        if: ${{ steps.gate.outputs.enabled == 'true' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: sniffy-web-app
+          path: web_app
+
+      - name: Upload web app to ${{ steps.target.outputs.server_dir }} (FTP)
+        if: ${{ steps.gate.outputs.enabled == 'true' }}
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ env.FTP_SERVER }}
+          username: ${{ env.FTP_WEBAPP_USER }}
+          password: ${{ env.FTP_WEBAPP_PWD }}
+          local-dir: ./web_app/
+          server-dir: ${{ steps.target.outputs.server_dir }}
+          state-name: .ftp-deploy-sync-state-webapp-build.json
