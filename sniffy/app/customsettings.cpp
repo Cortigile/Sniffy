@@ -20,6 +20,14 @@ QDateTime CustomSettings::tokenValidity;
 QDate CustomSettings::tokenGeneratedDate;
 QString CustomSettings::lastLoginFailureReason;
 
+// Theme used when none is stored; indices follow Graphics::createTheme.
+// Web: Sniffy Dark (matches sniffylab.com). Desktop: Dawn.
+#ifdef Q_OS_WASM
+static constexpr int DEFAULT_THEME_INDEX = 6;
+#else
+static constexpr int DEFAULT_THEME_INDEX = 2;
+#endif
+
 void CustomSettings::loadSettings(QString fileName)
 {
     settingFile = fileName;
@@ -28,8 +36,7 @@ void CustomSettings::loadSettings(QString fileName)
         QSettings settings(settingFile, QSettings::IniFormat);
 
         restoreSession = settings.value("restoreSession").toInt();
-        // Prefer Dawn as default if key is missing
-        themeIndex = settings.contains("theme") ? settings.value("theme").toInt() : 2;
+        themeIndex = settings.contains("theme") ? settings.value("theme").toInt() : DEFAULT_THEME_INDEX;
 
     userEmail = settings.value("email").toString();
     // Default OFF if key missing
@@ -46,8 +53,7 @@ void CustomSettings::loadSettings(QString fileName)
         lastLoginFailureReason = settings.value("last_login_failure").toString();
     }else{ // set default values if settings file doesnt exist
         restoreSession = 0; // default: No session restore
-        // Default theme: Dawn
-        themeIndex = 2;
+        themeIndex = DEFAULT_THEME_INDEX;
         smartSessionLayoutGeometry = false;
         userEmail = "Unknown user";
         loginToken = "none";

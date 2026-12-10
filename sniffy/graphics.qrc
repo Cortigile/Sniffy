@@ -37,6 +37,7 @@
         <file>graphics/common/menu_burger_button.png</file>
         <file>graphics/common/menu_burger_button_backw.png</file>
         <file>graphics/common/no_device.png</file>
+        <file>graphics/common/no_device_full.png</file>
         <file>graphics/common/separator.png</file>
         <file>graphics/common/settings_gear.png</file>
         <file>graphics/common/settings_gear_hover.png</file>
@@ -97,6 +98,16 @@
         <file>graphics/themes/ember/user.png</file>
         <file>graphics/themes/ember/user_error.png</file>
         <file>graphics/themes/ember/user_ok.png</file>        
+
+        <!-- Per-theme: sniffydark -->
+        <file>graphics/themes/sniffydark/user.png</file>
+        <file>graphics/themes/sniffydark/user_error.png</file>
+        <file>graphics/themes/sniffydark/user_ok.png</file>
+
+        <!-- Per-theme: sniffylight -->
+        <file>graphics/themes/sniffylight/user.png</file>
+        <file>graphics/themes/sniffylight/user_error.png</file>
+        <file>graphics/themes/sniffylight/user_ok.png</file>
 
         <!-- Shared app icon -->
         <file>graphics/logo_color.png</file>

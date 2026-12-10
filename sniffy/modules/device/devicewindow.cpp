@@ -102,7 +102,9 @@ void DeviceWindow::hideSpecification(){
         (*it)->hide();
     }
     //ui->widget_device->setStyleSheet("image: none;");
-    ui->widget_device->setStyleSheet("image: url("+Graphics::tintedPath(Graphics::getCommonPath()+"no_device.png")+");");
+    //ui->widget_device->setStyleSheet("image: url("+Graphics::tintedPath(Graphics::getCommonPath()+"no_device.png")+");");
+    ui->widget_device->setStyleSheet("image: url(" + Graphics::getCommonPath()+"no_device_full.png" + ");");
+
     pinFunctionModuleOrder.clear();
     activePinFunctionsByDisplayName.clear();
     if(pinoutWidget){

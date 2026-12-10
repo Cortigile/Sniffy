@@ -384,7 +384,11 @@ The Appearance section allows selecting the application theme. In the current co
 - Dawn,
 - Greenfield,
 - MS-DOS,
-- Ember.
+- Ember,
+- Sniffy Dark (dark theme in the colors of the sniffylab.com website),
+- Sniffy Light (light theme in the colors of the sniffylab.com website).
+
+The desktop application starts with Dawn; the browser version starts with Sniffy Dark.
 
 After changing the theme, the application may warn that a restart is advisable for the new look to take effect consistently.
 

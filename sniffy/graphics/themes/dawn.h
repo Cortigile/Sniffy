@@ -150,7 +150,7 @@ QProgressBar::chunk{width: 20px;background-color: #FF%1;}"
 /***************** CONCRETE STYLE SHEETS *****************/
 
 #define DAWN_STYLE_CONTROL_BUTTON \
-"QPushButton{background-color:" DAWN_WINDOW_APP ";qproperty-iconSize: 15px;padding: 5px}"
+"QPushButton{background-color:" DAWN_WINDOW_APP ";qproperty-iconSize: 12px;padding: 5px}"
 
 #define DAWN_STYLE_MODULE_BUTTON \
 "QPushButton{text-align:left; border: 3px solid " DAWN_WINDOW_WIDGET "; border-radius:2px;qproperty-iconSize: 35px;}\

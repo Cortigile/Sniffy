@@ -132,7 +132,7 @@
 #define MSDOS_STYLE_LABEL "QLabel{border:none;color:" MSDOS_TEXT_LABEL ";}"
 
 #define MSDOS_STYLE_CONTROL_BUTTON \
-"QPushButton{background-color:" MSDOS_WINDOW_APP ";qproperty-iconSize:15px;padding:2px;border:1px solid " MSDOS_BORDER_COLOR ";}"
+"QPushButton{background-color:" MSDOS_WINDOW_APP ";qproperty-iconSize:12px;padding:2px;border:1px solid " MSDOS_BORDER_COLOR ";}"
 
 #define MSDOS_STYLE_MODULE_BUTTON \
 "QPushButton{text-align:left;qproperty-iconSize:26px;color:" MSDOS_TEXT_ALL ";border:1px solid " MSDOS_BORDER_COLOR ";border-radius:0;background-color:" MSDOS_BACKGROUND_BUTTON ";}" \

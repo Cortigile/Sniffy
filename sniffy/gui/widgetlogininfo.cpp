@@ -33,7 +33,7 @@ void WidgetLoginInfo::updateInfo(){
         ui->label_valid->setText("Please login");
     }else{
         ui->pushButton->setIcon(QIcon(Graphics::getGraphicsPath()+"user_ok.png"));
-        ui->label_valid->setText("Valid till: "+CustomSettings::getTokenValidity().date().toString("dd.MM.yyyy"));
+        ui->label_valid->setText("Login valid till: "+CustomSettings::getTokenValidity().date().toString("dd.MM.yyyy"));
     }
 }
 

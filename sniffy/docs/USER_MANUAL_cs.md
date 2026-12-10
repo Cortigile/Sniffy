@@ -384,7 +384,11 @@ Sekce Appearance umožňuje výběr motivu aplikace. V aktuálním kódu jsou p�
 - Dawn,
 - Greenfield,
 - MS-DOS,
-- Ember.
+- Ember,
+- Sniffy Dark (tmavý motiv v barvách webu sniffylab.com),
+- Sniffy Light (světlý motiv v barvách webu sniffylab.com).
+
+Desktopová aplikace startuje s motivem Dawn, verze v prohlížeči s motivem Sniffy Dark.
 
 Po změně tématu může aplikace upozornit, že je vhodný restart, aby se nový vzhled projevil konzistentně.
 

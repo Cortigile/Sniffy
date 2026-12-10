@@ -21,6 +21,18 @@ namespace
     constexpr int kSettingsMenuWidth = 114;
     constexpr int kMinimumSettingsDialogHeight = 420;
 
+    QString paletteBorder()
+    {
+        const ThemePalette &p = Graphics::palette();
+        return p.border.isEmpty() ? p.textLabel : p.border;
+    }
+
+    QString paletteAccent()
+    {
+        const ThemePalette &p = Graphics::palette();
+        return p.accent.isEmpty() ? p.warning : p.accent;
+    }
+
     QString applicationVersionText()
     {
 #ifdef APP_VERSION
@@ -54,7 +66,7 @@ namespace
                                 "}")
                                 .arg(Graphics::palette().backgroundFocusIn,
                                      Graphics::palette().textAll,
-                                     Graphics::palette().textLabel));
+                                     paletteBorder()));
 
         const QString content = readBundledDocument(resourcePath);
         if (useMarkdown)
@@ -140,11 +152,11 @@ SettingsDialog::SettingsDialog(Authenticator *auth, QWidget *parent) : QDialog(p
                                        "border-left: 3px solid %6;"
                                        "}")
                                        .arg(Graphics::palette().windowWidget,
-                                            Graphics::palette().textLabel,
+                                            paletteBorder(),
                                             Graphics::palette().textLabel,
                                             Graphics::palette().backgroundFocusIn,
                                             Graphics::palette().textAll,
-                                            Graphics::palette().warning));
+                                            paletteAccent()));
 
     auto *navigationLayout = new QVBoxLayout(navigationPanel);
     navigationLayout->setSpacing(2);

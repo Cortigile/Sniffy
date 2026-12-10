@@ -38,7 +38,8 @@ a nonce. The token request to `sniffy_auth_check_sec.php` then carries the nonce
 email from the session, never from the request. Without a nonce the desktop flow is unchanged.
 
 **Loading screen.** `sniffy/platform/web/shell.html` replaces Qt's default page with a dark Sniffy
-screen. The bar shows Wasm download percentage when an uncompressed content length is available;
+screen in the sniffylab.com colors, matching the *Sniffy Dark* theme that the browser build uses by
+default (`DEFAULT_THEME_INDEX` in `sniffy/app/customsettings.cpp`; desktop keeps Dawn). The bar shows Wasm download percentage when an uncompressed content length is available;
 otherwise it stays indeterminate and displays the downloaded MB. It remains indeterminate during
 startup and sign-in. Hardware-themed jokes rotate in parentheses below the status while loading;
 they stop when loading completes and are hidden on errors. The GUI is hidden and non-interactive until Qt is ready and the app has stored

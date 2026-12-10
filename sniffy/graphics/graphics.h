@@ -16,6 +16,8 @@
 #include "graphics/themes/greenfield.h"
 #include "graphics/themes/msdos.h"
 #include "graphics/themes/ember.h"
+#include "graphics/themes/sniffydark.h"
+#include "graphics/themes/sniffylight.h"
 #include "graphics/abstracttheme.h"
 
 // Aggregated palette (snapshot) of all color/style values. Keeping QString for existing usage.
@@ -43,6 +45,8 @@ struct ThemePalette {
     QString moduleActiveText; // text color for checked/active module button
     QString moduleHoverText;  // text color for hovered module button (empty = no change)
     QString moduleDisabledTint; // icon tint for disabled/locked modules (empty = use componentDisabled)
+    QString accent; // selection marker in navigation lists (empty = use warning)
+    QString border; // hairline frames around panels in dialogs (empty = use textLabel)
     QStringList channelTextColors; // per-channel text color overrides (empty entry = use default)
 
     QString stylePushButton;
