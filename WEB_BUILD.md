@@ -76,7 +76,7 @@ Simulators: `spikes/wasm-webusb/mock-serial.js` (fake board) and `mock-usb.js` (
 WordPress root = the folder containing `wp-config.php`.
 
 ```
-<root>/app/      contents of package\app (index.php, .htaccess, app-shell.html, sniffy.js, sniffy.wasm, qtloader.js)
+<root>/app/      contents of package\app (index.php, .htaccess, app-shell.html, sniffy.js, sniffy.wasm, qtloader.js, qtlogo.svg)
 <root>/scripts/  existing sniffy_*.php + new sniffy_web_session.php + updated sniffy_auth_check_sec.php
 ```
 
@@ -86,13 +86,16 @@ WordPress root = the folder containing `wp-config.php`.
   `Permissions-Policy: serial=(self), usb=(self)`. On nginx add equivalents.
 - Security plugins must not send a `Permissions-Policy` that blocks `serial`/`usb`; Cloudflare must not
   cache `/app/index.php` or `/scripts/*`. Do not embed in an iframe without `allow="serial; usb"`.
-- Update later by re-uploading `sniffy.js`, `sniffy.wasm` and `app-shell.html`.
+- Cloudflare caches `.js` in the browser for hours regardless of the `no-cache` from `.htaccess`, so the
+  package references `sniffy.js?v=…` and `qtloader.js?v=…` with a new value per build. Always upload
+  `app-shell.html` together with the scripts; `sniffy.wasm` is not cached by Cloudflare.
+- Update later by re-uploading `sniffy.js`, `sniffy.wasm`, `qtloader.js` and `app-shell.html`.
 
 ### CI/CD
 
 [`web-build.yml`](.github/workflows/web-build.yml) runs the Node flasher tests, builds the Wasm app
 (Qt 6.9.2 `wasm_singlethread` + emsdk 3.1.70, installed by the workflow) and uploads the `sniffy-web-app`
-artifact (the four build files, laid out like `<root>/app/`). It runs on PRs and pushes to `master`
+artifact (the build files, laid out like `<root>/app/`). It runs on PRs and pushes to `master`
 that touch `sniffy/**`, `tests/web/**` or the workflow, and can be started manually.
 
 | Trigger | Result |
@@ -114,7 +117,7 @@ FTP secrets (repository secrets in **both** `Cortigile/Sniffy` and `jirik09/LEO_
 | `FTP_WEBAPP_USER` / `FTP_WEBAPP_PWD` | FTP account whose root directory is `<root>/app/` |
 
 Without them the deploy step is skipped with a warning (the build still runs). This repository uploads
-only the build output (`sniffy.js`, `sniffy.wasm`, `qtloader.js`, `app-shell.html`). The PHP shell
+only the build output (`sniffy.js`, `sniffy.wasm`, `qtloader.js`, `qtlogo.svg`, `app-shell.html`). The PHP shell
 (`index.php`, `.htaccess`) lives in `LEO_cube/Web/webapp/` and is deployed to `app/` and `app/beta/` by
 that repository's `deploy-webapp-shell.yml`; run it once before the first Wasm deploy. FTP uploads are not
 atomic, so a visitor loading the app during an upload can briefly get a mismatched `sniffy.js` /

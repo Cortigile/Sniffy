@@ -33,8 +33,15 @@ if ($Package) {
     $out = Join-Path $BuildDir 'package\app'
     Remove-Item $out -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory $out -Force | Out-Null
-    foreach ($f in 'sniffy.js', 'sniffy.wasm', 'qtloader.js') { Copy-Item (Join-Path $BuildDir $f) $out }
-    Copy-Item (Join-Path $BuildDir 'sniffy.html') (Join-Path $out 'app-shell.html')
+    foreach ($f in 'sniffy.js', 'sniffy.wasm', 'qtloader.js', 'qtlogo.svg') { Copy-Item (Join-Path $BuildDir $f) $out }
+    # New script URLs per package: Cloudflare caches .js for hours (same as web-build.yml).
+    $v = Get-Date -Format 'yyyyMMddHHmmss'
+    $shell = Get-Content (Join-Path $BuildDir 'sniffy.html') -Raw
+    foreach ($f in 'sniffy.js', 'qtloader.js') {
+        if (-not $shell.Contains("src=`"$f`"")) { throw "sniffy.html has no <script src=`"$f`">" }
+        $shell = $shell.Replace("src=`"$f`"", "src=`"$f`?v=$v`"")
+    }
+    [IO.File]::WriteAllText((Join-Path $out 'app-shell.html'), $shell)
     $template = Join-Path $PSScriptRoot '..\..\..\LEO_cube\Web\webapp'
     Copy-Item (Join-Path $template 'index.php') $out
     Copy-Item (Join-Path $template '.htaccess') $out

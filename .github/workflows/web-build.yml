@@ -134,7 +134,18 @@ jobs:
             test -s "build-wasm/$f" || { echo "::error::build-wasm/$f is missing or empty"; exit 1; }
           done
           cp build-wasm/sniffy.js build-wasm/sniffy.wasm build-wasm/qtloader.js package/app/
+          # Shown by the loading screen while sniffy.wasm downloads.
+          if [ -f build-wasm/qtlogo.svg ]; then cp build-wasm/qtlogo.svg package/app/; fi
           cp build-wasm/sniffy.html package/app/app-shell.html
+          # Cloudflare caches .js for hours whatever the origin says, which would pair a new sniffy.wasm
+          # with a stale sniffy.js. New script URLs per build avoid that; app-shell.html is served by
+          # index.php with no-store and Cloudflare does not cache .wasm.
+          v="${GITHUB_SHA::12}"
+          for f in sniffy.js qtloader.js; do
+            grep -q "src=\"${f}\"" package/app/app-shell.html || { echo "::error::app-shell.html has no <script src=\"${f}\">"; exit 1; }
+            sed -i "s|src=\"${f}\"|src=\"${f}?v=${v}\"|" package/app/app-shell.html
+          done
+          grep -n '<script src=\|<script type="text/javascript" src=' package/app/app-shell.html
           ls -l package/app
 
       - name: Upload web app artifact
@@ -204,7 +215,25 @@ jobs:
           path: web_app
 
       - name: Upload web app to ${{ steps.target.outputs.server_dir }} (FTP)
+        id: ftp
         if: ${{ steps.gate.outputs.enabled == 'true' }}
+        continue-on-error: true
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ env.FTP_SERVER }}
+          username: ${{ env.FTP_WEBAPP_USER }}
+          password: ${{ env.FTP_WEBAPP_PWD }}
+          local-dir: ./web_app/
+          server-dir: ${{ steps.target.outputs.server_dir }}
+          state-name: .ftp-deploy-sync-state-webapp-build.json
+
+      # The web host occasionally drops the FTP data connection (ECONNRESET); one retry is enough.
+      - name: Wait before retrying the upload
+        if: ${{ steps.gate.outputs.enabled == 'true' && steps.ftp.outcome == 'failure' }}
+        run: sleep 30
+
+      - name: Retry upload to ${{ steps.target.outputs.server_dir }} (FTP)
+        if: ${{ steps.gate.outputs.enabled == 'true' && steps.ftp.outcome == 'failure' }}
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ env.FTP_SERVER }}
