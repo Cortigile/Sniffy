@@ -12,18 +12,18 @@
 /***************** COLORS *****************/
 
 /* WINDOWS */
-#define DARK_WINDOW_APP "#303030"           //laft panel and dock widget window top
+#define DARK_WINDOW_APP "#1e1e1e"           //laft panel and dock widget window top
 #define DARK_WINDOW_DOCK_WIDGET DARK_COMPONENT_DISABLED   //actualy only undocked border color
-#define DARK_WINDOW_WIDGET "#3a3a3a"        // background of all widgets
+#define DARK_WINDOW_WIDGET "#2c2c2c"        // background of all widgets
 
 /* COMPONENTS */
-#define DARK_CONTROLS "#8b9299"             //default color of controls
+#define DARK_CONTROLS "#666b70"             //default color of controls
 #define DARK_BACKGROUND_BUTTON "#262626"    //background of buttons which can be cliked including tabs and combo box
 #define DARK_BACKGROUND_BUTTON_DISABLED "#303030" //background of disabled controls
 
 /* TEXT */
 #define DARK_TEXT_ALL "#e4e4e4"
-#define DARK_TEXT_LABEL "#7c7c7c"
+#define DARK_TEXT_LABEL "#aeaeae"
 #define DARK_TEXT_COMPONENT "#e4e4e4"
 
 /* SPECIAL PURPOSE */
@@ -38,7 +38,7 @@
 #define DARK_DATA_INPUT_AREA "#282828"          //backgrounf of user text / number inputs
 
 /* DISPLAY & CHART & GRID & LEGEND */
-#define DARK_CHART "#272727"                    //chart background colors
+#define DARK_CHART "#1e1e1e"                    //chart background colors
 #define DARK_CHART_GRIDLEG_DEFAULT "#e4e4e4"
 #define DARK_CHART_GRIDLEG_LOW_CONTRAST "#7c7c7c"
 #define DARK_DISPLAY DARK_CHART
@@ -151,7 +151,7 @@ QProgressBar::chunk{width: 20px;background-color:#FF%1;}"
 /***************** CONCRETE STYLE SHEETS *****************/
 
 #define DARK_STYLE_CONTROL_BUTTON \
-"QPushButton{background-color:" DARK_WINDOW_APP ";qproperty-iconSize: 15px;padding: 5px}"
+"QPushButton{background-color:" DARK_WINDOW_APP ";qproperty-iconSize: 12px;padding: 5px}"
 
 #define DARK_STYLE_MODULE_BUTTON \
 "QPushButton {text-align:left;qproperty-iconSize: 32px;color: " DARK_TEXT_ALL ";border-radius:5px;}\

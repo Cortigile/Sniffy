@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ST-Link WebUSB probe</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 2rem; max-width: 60rem; }
+  pre { background: #111; color: #ddd; padding: 1rem; overflow: auto; min-height: 12rem; }
+  button { font-size: 1rem; padding: .5rem 1rem; }
+</style>
+</head>
+<body>
+<h1>ST-Link WebUSB probe</h1>
+<p>Spike (b): can the browser talk to the Nucleo's on-board ST-Link? Serve this page from
+<code>http://localhost</code> or HTTPS, plug in the board, click the button and choose the ST-Link.
+Close the desktop Sniffy app and STM32CubeProgrammer first: only one program can own the interface.</p>
+<button id="go">Probe ST-Link</button>
+<pre id="out"></pre>
+
+<script>
+const out = document.getElementById('out');
+const log = (...parts) => { out.textContent += parts.join(' ') + '\n'; };
+const hex = (n, w = 4) => '0x' + n.toString(16).padStart(w, '0');
+const CLASS_NAMES = { 0x02: 'CDC control', 0x08: 'mass storage', 0x0a: 'CDC data', 0xff: 'vendor (ST-Link debug)' };
+
+// ST-Link command set: 16-byte command block on the bulk OUT endpoint, reply on bulk IN.
+const STLINK_GET_VERSION = 0xf1;
+
+async function transfer(device, iface, command, replyLength) {
+  const alt = iface.alternates[0];
+  const outEp = alt.endpoints.find(e => e.type === 'bulk' && e.direction === 'out');
+  const inEp = alt.endpoints.find(e => e.type === 'bulk' && e.direction === 'in');
+  if (!outEp || !inEp) throw new Error('interface has no bulk IN/OUT pair');
+  const block = new Uint8Array(16);
+  block.set(command);
+  await device.transferOut(outEp.endpointNumber, block);
+  const result = await device.transferIn(inEp.endpointNumber, replyLength);
+  return new Uint8Array(result.data.buffer);
+}
+
+document.getElementById('go').onclick = async () => {
+  out.textContent = '';
+  if (!navigator.usb) { log('WebUSB is not available (use Chrome/Edge on localhost or HTTPS).'); return; }
+
+  let device;
+  try {
+    device = await navigator.usb.requestDevice({ filters: [{ vendorId: 0x0483 }] });
+  } catch (e) { log('requestDevice:', e.name, e.message); return; }
+
+  log(`Selected: ${device.productName} VID:PID ${hex(device.vendorId)}:${hex(device.productId)} serial ${device.serialNumber}`);
+  log('(0x374b = ST-Link V2-1 on Nucleo-64, 0x3748 = V2, 0x374e/0x374f = V3)');
+
+  try {
+    await device.open();
+    if (!device.configuration) await device.selectConfiguration(1);
+    log('open(): ok, configuration', device.configuration.configurationValue);
+  } catch (e) {
+    log('open() FAILED:', e.name, e.message);
+    log('On Windows this usually means the interface is not bound to WinUSB (see report: Zadig / WinUSB driver).');
+    return;
+  }
+
+  const claimable = [];
+  for (const iface of device.configuration.interfaces) {
+    const alt = iface.alternates[0];
+    const kind = CLASS_NAMES[alt.interfaceClass] || ('class ' + hex(alt.interfaceClass, 2));
+    const endpoints = alt.endpoints.map(e => `${hex(e.endpointNumber, 2)}/${e.direction}/${e.type}/${e.packetSize}B`).join(' ');
+    let claim;
+    try { await device.claimInterface(iface.interfaceNumber); claim = 'claim OK'; claimable.push(iface); }
+    catch (e) { claim = `claim FAILED (${e.name}: ${e.message})`; }
+    log(`interface ${iface.interfaceNumber}: ${kind}; endpoints ${endpoints || 'none'}; ${claim}`);
+  }
+
+  const debugIface = claimable.find(i => i.alternates[0].interfaceClass === 0xff);
+  if (!debugIface) {
+    log('\nNo claimable vendor-class debug interface: browser flashing is NOT possible with the current driver binding.');
+  } else {
+    try {
+      const v = await transfer(device, debugIface, [STLINK_GET_VERSION], 6);
+      const ver = (v[0] << 8) | v[1];
+      log(`\nGET_VERSION ok: ST-Link v${ver >> 12}, JTAG v${(ver >> 6) & 0x3f}, SWIM v${ver & 0x3f}, VID ${hex((v[3] << 8) | v[2])} PID ${hex((v[5] << 8) | v[4])}`);
+      log('=> the browser can speak the ST-Link protocol on this machine.');
+    } catch (e) { log('\nGET_VERSION FAILED:', e.name, e.message); }
+  }
+
+  for (const iface of claimable) { try { await device.releaseInterface(iface.interfaceNumber); } catch (e) {} }
+  try { await device.close(); } catch (e) {}
+  log('\nDone. Interfaces released. Copy this output into the spike results.');
+};
+</script>
+</body>
+</html>

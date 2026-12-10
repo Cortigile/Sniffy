@@ -21,6 +21,18 @@ namespace
     constexpr int kSettingsMenuWidth = 114;
     constexpr int kMinimumSettingsDialogHeight = 420;
 
+    QString paletteBorder()
+    {
+        const ThemePalette &p = Graphics::palette();
+        return p.border.isEmpty() ? p.textLabel : p.border;
+    }
+
+    QString paletteAccent()
+    {
+        const ThemePalette &p = Graphics::palette();
+        return p.accent.isEmpty() ? p.warning : p.accent;
+    }
+
     QString applicationVersionText()
     {
 #ifdef APP_VERSION
@@ -54,7 +66,7 @@ namespace
                                 "}")
                                 .arg(Graphics::palette().backgroundFocusIn,
                                      Graphics::palette().textAll,
-                                     Graphics::palette().textLabel));
+                                     paletteBorder()));
 
         const QString content = readBundledDocument(resourcePath);
         if (useMarkdown)
@@ -140,11 +152,11 @@ SettingsDialog::SettingsDialog(Authenticator *auth, QWidget *parent) : QDialog(p
                                        "border-left: 3px solid %6;"
                                        "}")
                                        .arg(Graphics::palette().windowWidget,
-                                            Graphics::palette().textLabel,
+                                            paletteBorder(),
                                             Graphics::palette().textLabel,
                                             Graphics::palette().backgroundFocusIn,
                                             Graphics::palette().textAll,
-                                            Graphics::palette().warning));
+                                            paletteAccent()));
 
     auto *navigationLayout = new QVBoxLayout(navigationPanel);
     navigationLayout->setSpacing(2);
@@ -383,9 +395,10 @@ void SettingsDialog::closeDialog(int isCanceled)
 
         if (restartNeededWarning)
         {
-            QMessageBox msgBox;
-            msgBox.setText("The application needs to be restarted to take effect");
-            msgBox.exec();
+            auto *msgBox = new QMessageBox(parentWidget());
+            msgBox->setAttribute(Qt::WA_DeleteOnClose);
+            msgBox->setText("The application needs to be restarted to take effect");
+            msgBox->open(); // non-blocking: no nested event loop on WebAssembly
         }
         restartNeededWarning = 0;
     }
@@ -468,13 +481,14 @@ void SettingsDialog::onFirmwareOperationReady()
 
 void SettingsDialog::showThirdPartyLicenses()
 {
-    QDialog dialog(this);
-    dialog.setWindowTitle("Third-party notices");
-    dialog.resize(900, 650);
-    dialog.setStyleSheet("QWidget{background-color:" + Graphics::palette().windowWidget + ";}");
+    auto *dialog = new QDialog(this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle("Third-party notices");
+    dialog->resize(900, 650);
+    dialog->setStyleSheet("QWidget{background-color:" + Graphics::palette().windowWidget + ";}");
 
-    auto *layout = new QVBoxLayout(&dialog);
-    auto *tabs = new QTabWidget(&dialog);
+    auto *layout = new QVBoxLayout(dialog);
+    auto *tabs = new QTabWidget(dialog);
 
     tabs->addTab(createBundledDocumentView(tabs, ":/licenses/THIRD-PARTY-NOTICES.md", true), "Overview");
     tabs->addTab(createBundledDocumentView(tabs, ":/licenses/third-party-licenses/libusb-LGPL-2.1.txt", false), "libusb LGPL");
@@ -483,11 +497,11 @@ void SettingsDialog::showThirdPartyLicenses()
 
     layout->addWidget(tabs);
 
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
     layout->addWidget(buttons);
 
-    dialog.exec();
+    dialog->open(); // non-blocking: no nested event loop on WebAssembly
 }
 
 void SettingsDialog::onFirmwareProgress(int value, int total)

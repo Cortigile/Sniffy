@@ -1,6 +1,7 @@
 #include <QtTest>
 #include <QTabWidget>
 #include "modules/arbgenerator/arbgenerator.h"
+#include "communication/comms.h"
 
 class TestArbGenerator : public ArbGenerator
 {

@@ -35,6 +35,7 @@
 #include "modules/counter/countertablowfreq.h"
 #include "modules/voltmeter/voltmeterspec.h"
 #include "app/devicemediator.h"
+#include "communication/comms.h"
 
 namespace {
 class InstrumentStub final : public AbstractModule

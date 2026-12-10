@@ -14,7 +14,11 @@ Right - area for dock widgets
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 
+#ifndef Q_OS_WASM
 #include "updates/appupdatemanager.h"
+#else
+#include <emscripten.h>
+#endif
 
 #include "gui/widgetcontrolmodule.h"
 #include "gui/widgetbuttons.h"
@@ -35,6 +39,7 @@ Right - area for dock widgets
 #include <QCoreApplication>
 #include <QPointer>
 #include "gui/toastwidget.h"
+#include "gui/filedialogs.h"
 
 
 MainWindow::MainWindow(QWidget *parent):
@@ -76,6 +81,30 @@ MainWindow::MainWindow(QWidget *parent):
     createModulesWidgets();
     setupMainWindowComponents();
 
+#ifdef Q_OS_WASM
+    // LoginDialog's earlier connection stores the token before the browser workspace is revealed.
+    connect(authenticator, &Authenticator::authenticationSucceeded, this, [this]() {
+        if (!CustomSettings::hasValidLogin()) {
+            qWarning() << "[Login] Browser startup received an invalid or expired token";
+            EM_ASM({
+                window.sniffyStartup.authenticationFailed("The login token is invalid or expired. Please log in again.");
+            });
+            return;
+        }
+        show();
+        EM_ASM({ window.sniffyStartup.authenticated(); });
+    }, Qt::SingleShotConnection);
+    connect(authenticator, &Authenticator::authenticationFailed, this,
+            [](const QString &, const QString &message) {
+        const QByteArray text = message.toUtf8();
+        EM_ASM({ window.sniffyStartup.authenticationFailed(UTF8ToString($0)); }, text.constData());
+    });
+    // The browser app is only reachable by users logged in on the site: sign in from that session.
+    QTimer::singleShot(0, authenticator, [this]() { authenticator->checkLogin(QString()); });
+#endif
+
+    // The browser build is always current (served by the host) and cannot talk to local IPC clients.
+#ifndef Q_OS_WASM
     appUpdateManager = new AppUpdateManager(this);
     connect(sett, &SettingsDialog::checkForUpdatesRequested, this, [this]() {
         if (appUpdateManager != nullptr) {
@@ -114,6 +143,7 @@ MainWindow::MainWindow(QWidget *parent):
             }
         });
     }
+#endif
 
     connect(sett, &SettingsDialog::firmwareOperationRequested, deviceMediator, &DeviceMediator::prepareFirmwareOperation);
     connect(deviceMediator, &DeviceMediator::firmwareOperationReady, sett, &SettingsDialog::onFirmwareOperationReady);
@@ -126,6 +156,7 @@ MainWindow::MainWindow(QWidget *parent):
     enforceLeftMenuWidth();
 
     // Start the IPC bridge for external AI agent connections
+#ifndef Q_OS_WASM
     agentBridge = new AgentBridge(deviceMediator, this);
     agentBridge->start();
 
@@ -134,6 +165,7 @@ MainWindow::MainWindow(QWidget *parent):
             appUpdateManager->checkForUpdates(false);
         }
     });
+#endif
 }
 
 void MainWindow::restoreInitialGeometryFromNewestSession()
@@ -442,7 +474,13 @@ void MainWindow::setMenuWide(){
     isLeftMenuNarrow = false;
     updateLeftMenuCompact(false);
     if (loginInfo) loginInfo->setCompact(false);
-    if (updateButton) updateButton->setVisible(appUpdateManager && appUpdateManager->hasAvailableUpdate());
+    if (updateButton) {
+#ifndef Q_OS_WASM
+        updateButton->setVisible(appUpdateManager && appUpdateManager->hasAvailableUpdate());
+#else
+        updateButton->setVisible(false);
+#endif
+    }
     enforceLeftMenuWidth();
 }
 
@@ -523,7 +561,7 @@ void MainWindow::resizeEvent(QResizeEvent *event)
 
 void MainWindow::onSettingsSaveSessionRequested()
 {
-    QString fileName = QFileDialog::getSaveFileName(this, "Save session", QDir::homePath(), "Session files (*.json)");
+    QString fileName = FileDialogs::getSaveFileName(this, "Save session", QDir::homePath(), "Session files (*.json)");
     if(fileName.isEmpty()) return;
     saveSessionToFile(fileName, false);
 }
@@ -626,7 +664,7 @@ bool MainWindow::loadSessionJSONFile(const QString &filePath)
 
 void MainWindow::onSettingsLoadSessionRequested()
 {
-    QString fileName = QFileDialog::getOpenFileName(this, "Load session", QDir::homePath(), "Session files (*.json)");
+    QString fileName = FileDialogs::getOpenFileName(this, "Load session", QDir::homePath(), "Session files (*.json)");
     if(fileName.isEmpty()) return;
     
     // Close all modules before loading new session

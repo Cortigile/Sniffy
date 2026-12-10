@@ -11,7 +11,7 @@
 #include <QStandardPaths>
 #include <QDateTime>
 
-#include "flasher/stlinkflasher.h"
+#include "flasher/iflasher.h"
 #include "auth/authenticator.h"
 #include "firmwarecompatibility.h"
 
@@ -68,8 +68,8 @@ private:
     void requestLatestFirmwareManifest(const QString &uidHex, const QString &mcu);
     void requestFirmwareBinary(const QString &uidHex, const QString &mcu);
 
-    StLinkFlasher *m_flasher;
-    QThread *m_flasherThread;
+    IFlasher *m_flasher;
+    QThread *m_flasherThread = nullptr;
     QNetworkAccessManager *m_networkManager;
 
     bool m_flashInProgress;

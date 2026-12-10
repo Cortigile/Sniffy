@@ -1,5 +1,24 @@
 # Regression Tests
 
+## Browser firmware flashing (WebUSB ST-Link)
+
+```powershell
+node --test tests/web/stlink/stlink.test.js
+# or, through CTest:
+cmake -S sniffy -B build-tests -DSNIFFY_BUILD_WEBSTLINK_TESTS=ON
+ctest --test-dir build-tests --output-on-failure -R webstlink_tests
+```
+
+Needs Node.js 20 or newer and nothing else. `sniffy/platform/web/webstlink.js` (the ST-Link driver
+that ships in the WebAssembly build) runs against a simulated ST-Link and simulated STM32 flash
+controllers (`tests/web/stlink/sim.js`) for all seven supported Nucleo targets. The tests cover
+connection and chip detection, erase/program/verify with odd image sizes, bank and sector maths, the
+SRAM loader and direct-write paths, retries, write protection, unlock failures, corrupted writes,
+read-protected mass erase and device selection. The simulation checks sequencing and addressing; it
+cannot replace a test on real hardware.
+
+`spikes/wasm-webusb/mock-usb.js` installs the same simulator as `navigator.usb` in the browser build.
+
 ## Authentication
 
 ```powershell

@@ -6738,8 +6738,10 @@ QString QCPAxisTickerDateTime::getTickLabel(double tick, const QLocale &locale, 
       dt = dt.toLocalTime();
       break;
     case Qt::OffsetFromUTC:
+#if QT_CONFIG(timezone)
       // Preserve the offset; convert via QTimeZone constructed from offset (seconds)
       dt = dt.toTimeZone(QTimeZone(dt.offsetFromUtc()));
+#endif
       break;
     case Qt::TimeZone:
       dt = dt.toTimeZone(mTimeZone);
@@ -6860,6 +6862,10 @@ double QCPAxisTickerDateTime::dateTimeToKey(const QDate &date, Qt::TimeSpec time
   // Qt 5.14+ provided QDate::startOfDay(Qt::TimeSpec) which is now deprecated in Qt6
   return date.startOfDay(timeSpec).toMSecsSinceEpoch()/1000.0;
 # else
+#  if !QT_CONFIG(timezone)
+  // Qt built without time zone support (e.g. WebAssembly): only UTC and local time exist.
+  return QDateTime(date, QTime(0,0), timeSpec == Qt::UTC ? Qt::UTC : Qt::LocalTime).toMSecsSinceEpoch()/1000.0;
+#  else
   // Qt6: startOfDay(Qt::TimeSpec) & setTimeSpec deprecated. Use explicit time zones.
   QDateTime dt; // will be set per spec
   switch (timeSpec)
@@ -6883,6 +6889,7 @@ double QCPAxisTickerDateTime::dateTimeToKey(const QDate &date, Qt::TimeSpec time
       break;
   }
   return dt.toMSecsSinceEpoch()/1000.0;
+#  endif
 # endif
 }
 /* end of 'src/axis/axistickerdatetime.cpp' */

@@ -55,6 +55,12 @@ private:
     friend class AuthenticatorTest;
 
     void startRequest(const QString &email, const QString &deviceName, const QString &mcuId);
+    void postAuthRequest(const QString &email, const QString &deviceName, const QString &mcuId);
+#ifdef Q_OS_WASM
+    void requestWebSession(const QString &deviceName, const QString &mcuId);
+    void handleWebSessionReply(QNetworkReply *reply);
+    QString webNonce; // issued by sniffy_web_session.php, bound to the WordPress session
+#endif
     void beginManualAttempt(const QString &email);
 
     QNetworkAccessManager *networkManager {nullptr};

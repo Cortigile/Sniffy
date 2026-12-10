@@ -1,6 +1,8 @@
 #include "app/mainwindow.h"
 
+#ifndef Q_OS_WASM
 #include <QSerialPort>
+#endif
 
 #include <QApplication>
 #include <QStandardPaths>
@@ -60,7 +62,9 @@ int main(int argc, char *argv[])
 
     qRegisterMetaType<QList<Measurement *>>();
     qRegisterMetaType<QList<DeviceDescriptor>>();
+#ifndef Q_OS_WASM
     qRegisterMetaType<QSerialPort::SerialPortError>();
+#endif
 
     QString configPath = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
     QDir dir(configPath);
@@ -88,6 +92,8 @@ int main(int argc, char *argv[])
     }
 
     MainWindow w;
+#ifndef Q_OS_WASM
     w.show();
+#endif
     return app.exec();
 }

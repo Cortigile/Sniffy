@@ -1,4 +1,5 @@
 #include "serialLine.h"
+#include "protocolcodec.h"
 #include <QMutex>
 
 namespace {
@@ -26,7 +27,6 @@ void setCurrentOpenPort(const QString &portName)
 SerialLine::SerialLine(QObject *parent) : QObject(parent)
 {
     buffer.reserve(8192);
-    message.reserve(1024);
 }
 
 SerialLine::~SerialLine()
@@ -36,8 +36,6 @@ SerialLine::~SerialLine()
 }
 
 int SerialLine::getAvailableDevices(QList<DeviceDescriptor> *list, int setFirstIndex){
-
-    const QByteArray delimiter = QByteArray::fromRawData(delimiterRaw,4);
 
     QSerialPort *sPort;
     const QList<QSerialPortInfo> ports = QSerialPortInfo::availablePorts();
@@ -50,7 +48,7 @@ int SerialLine::getAvailableDevices(QList<DeviceDescriptor> *list, int setFirstI
 
         sPort = new QSerialPort(portIn,nullptr);
 
-        sPort->setBaudRate(921600);
+        sPort->setBaudRate(ProtocolCodec::serialBaudRate);
         sPort->setDataBits(QSerialPort::DataBits::Data8);
         sPort->setParity(QSerialPort::Parity::NoParity);
         sPort->setStopBits(QSerialPort::StopBits::OneStop);
@@ -61,7 +59,7 @@ int SerialLine::getAvailableDevices(QList<DeviceDescriptor> *list, int setFirstI
             sPort->clear();
             sPort->readAll();   // discard any stale OS-driver buffer data
 
-            sPort->write("IDN?;");
+            sPort->write(ProtocolCodec::identificationRequest());
             sPort->waitForBytesWritten(100);
 
             // Read in a loop until we see the full delimiter or time out.
@@ -74,19 +72,20 @@ int SerialLine::getAvailableDevices(QList<DeviceDescriptor> *list, int setFirstI
             while (elapsed < timeoutMs) {
                 if (sPort->waitForReadyRead(stepMs)) {
                     received.append(sPort->readAll());
-                    if (received.size() > 4 && received.right(4) == delimiter)
+                    if (ProtocolCodec::isIdentificationComplete(received))
                         break; // full response received
                 }
                 elapsed += stepMs;
             }
 
-            if (received.length()>16 && received.left(4)=="SYST" && received.right(4)==delimiter){
+            QString deviceName;
+            if (ProtocolCodec::parseIdentification(received, &deviceName)){
                 DeviceDescriptor desc;
                 desc.port = sPort->portName();
                 desc.speed = sPort->baudRate();
                 desc.connType = Connection::SERIAL;
                 desc.index = setFirstIndex + numberOfDevices;
-                desc.deviceName = received.mid(4, received.length()-8);
+                desc.deviceName = deviceName;
                 list->append(desc);
                 numberOfDevices++;
             }
@@ -113,7 +112,6 @@ void SerialLine::openSerialLine(DeviceDescriptor desc){
     serPort->setBaudRate(desc.speed);
 
     buffer.clear();
-    message.clear();
 
     int i = 0;
     while(!serPort->open(QIODevice::ReadWrite)){
@@ -164,18 +162,9 @@ void SerialLine::handleError(QSerialPort::SerialPortError error){
 
 
 void SerialLine::receiveData(QByteArray data){
-    buffer.append(data);
-    // find delimiter(s); allow delimiter at start (should not happen normally) and handle consecutive messages
-    int idx = buffer.indexOf(delimiter);
-    while(idx >= 0){
-        if(idx > 0){
-            message = buffer.left(idx);
-            emit newMessage(message);
-        }
-        // remove processed part + delimiter
-        buffer.remove(0, idx + delimiter.size());
-        idx = buffer.indexOf(delimiter);
-    }
+    const QList<QByteArray> frames = ProtocolCodec::appendAndExtractFrames(buffer, data);
+    for (const QByteArray &frame : frames)
+        emit newMessage(frame);
 }
 
 void SerialLine::resetPort()

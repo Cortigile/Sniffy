@@ -1,4 +1,6 @@
 #include "firmwaremanager.h"
+#include "app/serverendpoints.h"
+#include "platform/platformservices.h"
 #include "graphics/graphics.h"
 #include "app/customsettings.h"
 #include "updates/storepackage.h"
@@ -87,19 +89,22 @@ FirmwareManager::FirmwareManager(Authenticator *auth, QObject *parent) : QObject
                                                     m_flashInProgress(false)
 {
     // Initialize Flasher
-    m_flasher = new StLinkFlasher();
-    m_flasherThread = new QThread(this);
-    m_flasher->moveToThread(m_flasherThread);
-    m_flasherThread->start();
+    m_flasher = PlatformServices::createFlasher();
+    if (m_flasher->requiresWorkerThread())
+    {
+        m_flasherThread = new QThread(this);
+        m_flasher->moveToThread(m_flasherThread);
+        m_flasherThread->start();
+    }
 
-    connect(m_flasher, &StLinkFlasher::progressChanged, this, &FirmwareManager::onFlashProgress);
-    connect(m_flasher, &StLinkFlasher::logMessage, this, &FirmwareManager::onFlashLog);
-    connect(m_flasher, &StLinkFlasher::operationFinished, this, &FirmwareManager::onFlashFinished);
-    connect(m_flasher, &StLinkFlasher::deviceConnected, this, &FirmwareManager::onDeviceConnected);
-    connect(m_flasher, &StLinkFlasher::deviceDisconnected, this, &FirmwareManager::onDeviceDisconnected);
-    connect(m_flasher, &StLinkFlasher::operationStarted, this, &FirmwareManager::onOperationStarted);
-    connect(m_flasher, &StLinkFlasher::deviceUIDAvailable, this, &FirmwareManager::onDeviceUIDAvailable);
-    connect(m_flasher, &StLinkFlasher::deviceUIDError, this, &FirmwareManager::onDeviceUIDError);
+    connect(m_flasher, &IFlasher::progressChanged, this, &FirmwareManager::onFlashProgress);
+    connect(m_flasher, &IFlasher::logMessage, this, &FirmwareManager::onFlashLog);
+    connect(m_flasher, &IFlasher::operationFinished, this, &FirmwareManager::onFlashFinished);
+    connect(m_flasher, &IFlasher::deviceConnected, this, &FirmwareManager::onDeviceConnected);
+    connect(m_flasher, &IFlasher::deviceDisconnected, this, &FirmwareManager::onDeviceDisconnected);
+    connect(m_flasher, &IFlasher::operationStarted, this, &FirmwareManager::onOperationStarted);
+    connect(m_flasher, &IFlasher::deviceUIDAvailable, this, &FirmwareManager::onDeviceUIDAvailable);
+    connect(m_flasher, &IFlasher::deviceUIDError, this, &FirmwareManager::onDeviceUIDError);
 
     Q_UNUSED(auth);
 
@@ -109,21 +114,28 @@ FirmwareManager::FirmwareManager(Authenticator *auth, QObject *parent) : QObject
 
 FirmwareManager::~FirmwareManager()
 {
-    if (m_flasher)
+    if (m_flasherThread)
     {
-        // Invoke cleanup in the flasher's thread
-        QMetaObject::invokeMethod(m_flasher, "stopAndCleanup");
-    }
-    else
-    {
-        m_flasherThread->quit();
-    }
+        if (m_flasher)
+        {
+            // Invoke cleanup in the flasher's thread
+            QMetaObject::invokeMethod(m_flasher, "stopAndCleanup");
+        }
+        else
+        {
+            m_flasherThread->quit();
+        }
 
-    // Wait for the thread to finish with timeout
-    if (!m_flasherThread->wait(5000))
+        // Wait for the thread to finish with timeout
+        if (!m_flasherThread->wait(5000))
+        {
+            m_flasherThread->terminate();
+            m_flasherThread->wait();
+        }
+    }
+    else if (m_flasher)
     {
-        m_flasherThread->terminate();
-        m_flasherThread->wait();
+        m_flasher->stopAndCleanup();
     }
 
     delete m_flasher;
@@ -597,7 +609,7 @@ void FirmwareManager::requestLatestFirmwareManifest(const QString &uidHex, const
 {
     emit statusMessage("Checking latest firmware compatibility...", Graphics::palette().running, MsgInfo);
 
-    QUrl url(QStringLiteral("https://sniffylab.com/scripts/sniffy_fw_latest.php"));
+    QUrl url = ServerEndpoints::script(QStringLiteral("sniffy_fw_latest.php"));
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("mcu"), mcu);
     query.addQueryItem(QStringLiteral("app_version"), FirmwareCompatibility::applicationVersionText());
@@ -618,7 +630,7 @@ void FirmwareManager::requestFirmwareBinary(const QString &uidHex, const QString
 
     emit statusMessage("Requesting remote firmware...", Graphics::palette().running, MsgInfo);
 
-    QUrl url(QStringLiteral("https://sniffylab.com/scripts/sniffy_bin_req.php"));
+    QUrl url = ServerEndpoints::script(QStringLiteral("sniffy_bin_req.php"));
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("email"), email);
     query.addQueryItem(QStringLiteral("session_ID"), sessionId);

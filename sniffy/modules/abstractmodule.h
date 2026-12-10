@@ -8,7 +8,7 @@
 
 #include "gui/moduledockwidget.h"
 #include "gui/widgetcontrolmodule.h"
-#include "../communication/comms.h"
+#include "../communication/itransport.h"
 #include "../communication/commands.h"
 #include "../graphics/abstracttheme.h"
 #include "../graphics/themes/dark.h"
@@ -52,7 +52,7 @@ public:
 
     void setDockWidgetWindow(ModuleDockWidget *dockWidget);
     void setModuleControlWidget(WidgetControlModule *scpWidget);
-    virtual void setComms(Comms *communication);
+    virtual void setComms(ITransport *communication);
 
     QByteArray getCommandPrefix();
     void hideModuleStatus();
@@ -99,7 +99,7 @@ protected:
     QString moduleName;
     QString moduleIconURI;
     Commands *cmd;
-    Comms *comm;    
+    ITransport *comm;
     QByteArray moduleCommandPrefix;
 
     AbstractSpecification* moduleSpecification = nullptr;

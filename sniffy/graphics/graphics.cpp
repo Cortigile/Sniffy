@@ -16,6 +16,7 @@ static QList<QString> *themeList = nullptr;
 static ThemePalette cachedPalette; // updated when setTheme called
 static bool paletteInitialized = false;
 
+// Index is persisted in settings.ini (and used as default in CustomSettings): append only.
 QVector<std::function<QSharedPointer<AbstractTheme>()>> createTheme = {  
     [] { return QSharedPointer<AbstractTheme>(new Dark); },
     [] { return QSharedPointer<AbstractTheme>(new Light); },
@@ -23,6 +24,8 @@ QVector<std::function<QSharedPointer<AbstractTheme>()>> createTheme = {
     [] { return QSharedPointer<AbstractTheme>(new Greenfield); },
     [] { return QSharedPointer<AbstractTheme>(new MSDos); },
     [] { return QSharedPointer<AbstractTheme>(new Ember); },
+    [] { return QSharedPointer<AbstractTheme>(new SniffyDark); },
+    [] { return QSharedPointer<AbstractTheme>(new SniffyLight); },
 };
 
 QList<QString> *initThemesList(){
@@ -35,6 +38,8 @@ QList<QString> *initThemesList(){
         themeList->append("Greenfield");
         themeList->append("MS-DOS");
         themeList->append("Ember");
+        themeList->append("Sniffy Dark");
+        themeList->append("Sniffy Light");
     }
     return themeList;
 }
@@ -153,7 +158,9 @@ QString applyPathFallback(const QString &base, const QString &testFileName){
     static const PatternFallback orderedFallbacks[] = {
         {"/msdos/", "/dark/"}, // MSDOS theme currently reuses dark assets if not provided
         {"/greenfield/", "/dawn/"},
-        {"/ember/", "/dawn/"}
+        {"/ember/", "/dawn/"},
+        {"/sniffydark/", "/dark/"},
+        {"/sniffylight/", "/light/"}
     };
     for(const auto &pf : orderedFallbacks){
         if(base.contains(pf.pattern)){

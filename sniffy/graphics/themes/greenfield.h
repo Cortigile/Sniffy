@@ -156,7 +156,7 @@ QProgressBar::chunk{width:20px;background-color:#FF%1;border-radius:4px;}"
 /***************** CONCRETE STYLE SHEETS *****************/
 
 #define GREENFIELD_STYLE_CONTROL_BUTTON \
-"QPushButton{background-color:" GREENFIELD_WINDOW_APP ";qproperty-iconSize: 15px;padding: 6px;border-radius:4px;border:none;}\
+"QPushButton{background-color:" GREENFIELD_WINDOW_APP ";qproperty-iconSize: 12px;padding: 6px;border-radius:4px;border:none;}\
 QPushButton:hover{background-color:#1A3D31;}"
 
 #define GREENFIELD_STYLE_MODULE_BUTTON \

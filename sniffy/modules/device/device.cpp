@@ -1,4 +1,5 @@
 #include "device.h"
+#include <QMessageBox>
 
 Device::Device(QObject *parent)
 {
@@ -44,7 +45,11 @@ void Device::updateGUIDeviceList(QList<DeviceDescriptor> deviceList, bool autoCo
         ++i;
     }
     if(deviceWindow->deviceSelection->count()==0){
+#ifdef Q_OS_WASM
+        deviceWindow->deviceSelection->addOption(tr("Click Scan to choose a COM port"), 0);
+#else
         deviceWindow->deviceSelection->addOption("No devices were found",0);
+#endif
         deviceWindow->deviceConnectButton->setDisabledButton(true,0); //disable connect button
         deviceWindow->deviceConnectButton->setDisabledButton(false,1); //enable scan button
     }else if(deviceWindow->deviceSelection->count()==1 && autoConnectSingle){
@@ -126,9 +131,13 @@ void Device::clearAllModuleDescriptions()
 }
 
 void Device::errorHandler(QByteArray error){
-    QMessageBox messageBox;
-    messageBox.critical(0,"Error","An error has occured:\n" + error + "\nPlease reconnect the device");
-    messageBox.setFixedSize(500,200);
+    // open() instead of the static critical(): the latter needs a nested event loop, which
+    // WebAssembly does not support. The cleanup below does not depend on the answer.
+    auto *messageBox = new QMessageBox(QMessageBox::Critical, "Error",
+                                       "An error has occured:\n" + error + "\nPlease reconnect the device",
+                                       QMessageBox::Ok);
+    messageBox->setAttribute(Qt::WA_DeleteOnClose);
+    messageBox->open();
     disconnectDevice();
     deviceWindow->deviceSelection->clear();
     deviceWindow->deviceSelection->addOption("Connection lost", -1);

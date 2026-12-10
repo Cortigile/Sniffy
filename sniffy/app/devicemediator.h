@@ -1,7 +1,7 @@
 #ifndef DEVICE_H
 #define DEVICE_H
 
-#include "communication/comms.h"
+#include "communication/itransport.h"
 #include "communication/commands.h"
 #include "settingsdialog.h"
 #include "modules/device/device.h"
@@ -38,7 +38,7 @@ public:
     void setResourcesInUse(ResourceSet res);
     void disableModules();
     void closeModules();
-    Comms *getComms() const { return communication; }
+    ITransport *getComms() const { return communication; }
 
     // Accessors used by AgentBridge for device selection RPCs
     QList<DeviceDescriptor> getDeviceList() const { return deviceList; }
@@ -64,7 +64,7 @@ private:
     Device *device;  
     FrequencyAnalysisModule *frequencyAnalysis = nullptr;
 
-    Comms *communication;
+    ITransport *communication;
 
     bool isConnected = false;
     bool isDemoMode = false;

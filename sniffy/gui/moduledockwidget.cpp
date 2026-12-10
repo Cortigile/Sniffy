@@ -50,7 +50,7 @@ ModuleDockWidget::ModuleDockWidget(QWidget *parent, QString title) : QDockWidget
     titleBarLayout->addWidget(up);
 
     QPushButton *exit = new QPushButton();
-    exit->resize(10,10);
+    exit->resize(8,8);
     exit->setContentsMargins(5,0,5,0);
     exit->setStyleSheet(Graphics::palette().styleControlButton+"QPushButton:hover{background-color:"+Graphics::palette().windowExitHover+";}");
     exit->setIcon(Graphics::tintedIcon(Graphics::getCommonPath()+"exit.png"));

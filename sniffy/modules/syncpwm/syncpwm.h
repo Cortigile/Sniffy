@@ -5,7 +5,7 @@
 
 #include "syncpwmwindow.h"
 #include "communication/commands.h"
-#include "communication/comms.h"
+#include "communication/itransport.h"
 
 #include "gui/widgetcontrolmodule.h"
 

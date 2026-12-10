@@ -7,7 +7,7 @@
 #include <QtEndian>
 
 #include "../../communication/commands.h"
-#include "../../communication/comms.h"
+#include "../../communication/itransport.h"
 #include "arbgeneratordefs.h"
 
 
@@ -15,7 +15,7 @@ class GenCommons : public QObject
 {
     Q_OBJECT
 public:
-    explicit GenCommons(QByteArray prefix,Comms *comm,int maxSamplingRate,QObject *parent = nullptr);
+    explicit GenCommons(QByteArray prefix,ITransport *comm,int maxSamplingRate,QObject *parent = nullptr);
 
     void startGenerator();
     void stopGenerator();
@@ -41,7 +41,7 @@ public:
 private:
     QByteArray prefix;
     int maxSmplFreq;
-    Comms *comm;
+    ITransport *comm;
     Commands *cmd;
 
     //data sending

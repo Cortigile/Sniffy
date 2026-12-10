@@ -202,7 +202,12 @@ void widgetChart::createSeries(QAbstractSeries *series){
     chart->addSeries(series);
     series->attachAxis(axisX);
     series->attachAxis(axisY);
+#ifdef Q_OS_WASM
+    // QtCharts' OpenGL series paint an opaque black layer over the plot in the browser.
+    series->setUseOpenGL(false);
+#else
     series->setUseOpenGL(true);
+#endif
 }
 
 

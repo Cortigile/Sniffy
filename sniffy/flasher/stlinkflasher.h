@@ -6,38 +6,29 @@
 #include <QThread>
 #include <QMutex>
 
+#include "iflasher.h"
 #include "stlinkconnector.h"
 #include "stlinkwriter.h"
 #include "stlinkeraser.h"
 #include "stlinkinspector.h"
 
-class StLinkFlasher : public QObject
+class StLinkFlasher : public IFlasher
 {
     Q_OBJECT
 public:
     explicit StLinkFlasher(QObject *parent = nullptr);
-    ~StLinkFlasher();
+    ~StLinkFlasher() override;
 
-    bool isConnected() const;
+    bool isConnected() const override;
 
 public slots:
-    void connectDevice();
-    void flashFirmware(const QString &filePath);
-    void disconnectDevice();
-    void stopAndCleanup(); // New slot for thread-safe cleanup
-    void readDeviceUID();  // Read 96-bit UID and emit signal
-    void performMassErase(); // Perform mass erase (with RDP regression if needed)
-    QString getDetectedMcu(); // Get detected MCU string (e.g. F303RE)
-
-signals:
-    void logMessage(const QString &msg);
-    void progressChanged(int value, int total);
-    void operationStarted(const QString &operation);
-    void operationFinished(bool success, const QString &message);
-    void deviceConnected(const QString &info);
-    void deviceDisconnected();
-    void deviceUIDAvailable(const QString &uidHex, const QString &mcu);
-    void deviceUIDError(const QString &message);
+    void connectDevice() override;
+    void flashFirmware(const QString &filePath) override;
+    void disconnectDevice() override;
+    void stopAndCleanup() override; // thread-safe cleanup
+    void readDeviceUID() override;  // Read 96-bit UID and emit signal
+    void performMassErase() override; // Perform mass erase (with RDP regression if needed)
+    QString getDetectedMcu() override; // Get detected MCU string (e.g. F303RE)
 
 private:
     StLinkConnector m_connector;

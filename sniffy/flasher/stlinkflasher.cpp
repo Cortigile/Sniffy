@@ -5,7 +5,7 @@
 #include "stlink.h"
 
 StLinkFlasher::StLinkFlasher(QObject *parent)
-    : QObject(parent), m_flashing(false)
+    : IFlasher(parent), m_flashing(false)
 {
     // Connect signals from sub-modules
     connect(&m_connector, &StLinkConnector::logMessage, this, &StLinkFlasher::logMessage);

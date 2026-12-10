@@ -100,7 +100,9 @@ LoginDialog::LoginDialog(Authenticator *authenticator, QWidget *parent) :
         
         // If we are NOT polling (initial check) and it's an auth error (like 'expired', 'error', etc.)
         // then open the browser to start the login flow.
-        // Only open browser if this was a user-initiated check (not a background refresh)
+        // Only open browser if this was a user-initiated check (not a background refresh).
+        // The browser build has no separate login flow: it uses the site's own WordPress session.
+#ifndef Q_OS_WASM
         if (auth->isManualAuth() && !isPolling && !isNetworkError) {
             const QString email = userEmail->getText().trimmed();
             if (!email.isEmpty()) {
@@ -113,6 +115,9 @@ LoginDialog::LoginDialog(Authenticator *authenticator, QWidget *parent) :
                 qWarning() << "[Login] Auth failed but email is empty!";
             }
         }
+#else
+        Q_UNUSED(isNetworkError)
+#endif
         QString finalMessage = uiMsg;
         if (code == "not_logged-in" || code.contains("Please login on web", Qt::CaseInsensitive)) {
             const QString requestedEmail = userEmail->getText().trimmed();

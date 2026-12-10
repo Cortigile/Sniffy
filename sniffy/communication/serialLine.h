@@ -18,12 +18,9 @@
 #include <QDebug>
 #include <atomic>
 
-
 class SerialLine : public QObject
 {
     Q_OBJECT
-
-#define delimiterRaw  "\xCA\xFE\xFA\xDE"
 
 public:
     explicit SerialLine(QObject *parent = nullptr);
@@ -59,9 +56,6 @@ private:
     void resetPort();
     QSerialPort *serPort = nullptr;
     QByteArray buffer;   // reused buffer to minimize allocs
-    QByteArray message;  // reused message container
-
-    const QByteArray delimiter = QByteArray::fromRawData(delimiterRaw,4);
 
     SerialPortReader *serialReader = nullptr; // owned via QObject parent
     SerialPortWriter *serialWriter = nullptr; // owned via QObject parent

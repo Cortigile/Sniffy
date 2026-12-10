@@ -1,8 +1,9 @@
 #include "gencommons.h"
 #include <algorithm>
 #include <cstring>
+#include <QIODevice>
 
-GenCommons::GenCommons(QByteArray prefix,Comms *comm, int maxSamplingRate, QObject *parent) : QObject(parent)
+GenCommons::GenCommons(QByteArray prefix,ITransport *comm, int maxSamplingRate, QObject *parent) : QObject(parent)
 {
     if(prefix.length()!=4){
         qDebug () << "FATAL ERROR module prefix has to be 4 chars";

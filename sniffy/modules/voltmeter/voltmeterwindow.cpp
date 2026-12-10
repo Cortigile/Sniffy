@@ -1,4 +1,5 @@
 #include "voltmeterwindow.h"
+#include "gui/filedialogs.h"
 #include "ui_voltmeterwindow.h"
 #include <QGridLayout>
 #include <QSet>
@@ -967,7 +968,7 @@ void VoltmeterWindow::setDatalogFilePath(const QString &path)
 void VoltmeterWindow::selectFileCallback()
 {
     QString fileName;
-    fileName = QFileDialog::getSaveFileName(this,"Select output file","","Text files (*.csv *.txt)");
+    fileName = FileDialogs::getSaveFileName(this,"Select output file","","Text files (*.csv *.txt)");
     config->datalogFileName = fileName;
     qDebug() << fileName;
     if(fileName.length()>=25){

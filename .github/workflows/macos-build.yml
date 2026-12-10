@@ -7,6 +7,9 @@ on:
       publish:
         type: boolean
         default: false
+      prerelease:
+        type: boolean
+        default: false
       release_name:
         type: string
 
@@ -105,5 +108,6 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: ${{ inputs.release_name }}
+          prerelease: ${{ inputs.prerelease }}
           files: dmg/*.dmg
           fail_on_unmatched_files: true
