@@ -167,7 +167,7 @@ QProgressBar::chunk{border-radius:3px;background-color:qlineargradient(x1:0, y1:
 /***************** CONCRETE STYLE SHEETS *****************/
 
 #define EMBER_STYLE_CONTROL_BUTTON \
-    "QPushButton{background-color:" EMBER_CHART ";qproperty-iconSize:13px;padding:5px;border:none;border-radius:4px;color:" EMBER_TEXT_LABEL ";}\
+    "QPushButton{background-color:" EMBER_CHART ";qproperty-iconSize:12px;padding:5px;border:none;border-radius:4px;color:" EMBER_TEXT_LABEL ";}\
 QPushButton:hover{background-color:qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 " EMBER_WINDOW_CONTROL_HOVER ", stop:1 " EMBER_BROWN ");color:" EMBER_TEXT_ALL ";}"
 
 #define EMBER_STYLE_MODULE_BUTTON \

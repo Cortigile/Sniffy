@@ -91,7 +91,7 @@ use manual installation if automatic updates are unavailable.
 
 The Nucleo board needs the Sniffy firmware to operate as an instrument. There are two ways to get it onto the board:
 
-1. **From the application (recommended)** — log in, open **Settings → Firmware** and click **Install / Flash**. The application downloads the latest compatible firmware for your board and flashes it through the ST-Link. Progress and a log are shown in the same dialog.
+1. **From the application (recommended)** — log in, open **Settings → Firmware** and click **Install / Flash** (or click **Find device and flash / update firmware** at the bottom of the Device panel, which does both). The application downloads the latest compatible firmware for your board and flashes it through the ST-Link. Progress and a log are shown in the same dialog.
 2. **Manually (fallback)** — download the firmware binary for your board from your profile on [sniffylab.com](https://sniffylab.com), then flash it yourself: either drag-and-drop the `.bin` onto the Nucleo board (which appears as a USB mass-storage device in DFU mode) or use [STM32CubeProgrammer](https://www.st.com/en/development-tools/stm32cubeprogrammer.html).
 
 ## Architecture

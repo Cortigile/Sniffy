@@ -41,6 +41,7 @@ signals:
     void openDevice(int deviceIndex);
     void closeDevice();
     void deviceSpecificationReady();
+    void firmwareInstallRequested();
 
 public slots:
     void connectDevice(int index);

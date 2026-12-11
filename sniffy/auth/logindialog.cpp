@@ -127,8 +127,8 @@ LoginDialog::LoginDialog(Authenticator *authenticator, QWidget *parent) :
         }
         reportFailure(finalMessage, code, false);
     });
-    connect(auth, &Authenticator::authenticationSucceeded, this, [this](const QDateTime &validity, const QByteArray &token, bool forceReconnect){
-        finalizeSuccess(validity, token, forceReconnect);
+    connect(auth, &Authenticator::authenticationSucceeded, this, [this](const QDateTime &, const QByteArray &, bool manualLogin){
+        finalizeSuccess(manualLogin);
     });
 
     connect(buttonsDone,&WidgetButtons::clicked,this,&LoginDialog::buttonAction);
@@ -206,35 +206,19 @@ void LoginDialog::openBrowserForAuth(const QString &email){
 }
 
 // Helper: finalize successful login
-void LoginDialog::finalizeSuccess(const QDateTime &validity, const QByteArray &token, bool authenticationSentManual){
+void LoginDialog::finalizeSuccess(bool manualLogin){
     // Reset flags
     isPolling = false;
 
-    if (authenticationSentManual) {
-        QString committedEmail = auth ? auth->getPendingEmail().trimmed() : QString();
-        if (committedEmail.isEmpty()) {
-            committedEmail = userEmail->getText().trimmed();
-        }
-
-        if (!committedEmail.isEmpty()) {
-            CustomSettings::setUserEmail(committedEmail);
-            userEmail->setText(committedEmail);
-        }
-    }
-
-    CustomSettings::setLoginToken(token);
-    CustomSettings::setTokenValidity(validity);
-    CustomSettings::setTokenGeneratedDate(QDate::currentDate());
-    CustomSettings::setLastLoginFailure("");
-    CustomSettings::saveSettings();
+    userEmail->setText(CustomSettings::getUserEmail());
 
     if (logoutLabel) logoutLabel->setVisible(true);
     userEmail->setEnabled(false);
 
     info->setName("Login valid till: " + CustomSettings::getTokenValidity().toString("dd.MM.yyyy"));
     info->setColor(Graphics::palette().textAll);
-    if(authenticationSentManual){
-        emit loginInfoChangedReopen();
+    if(manualLogin){
+        emit loginInfoChanged();
     }
     if(this->isVisible()){
         close();
@@ -294,7 +278,8 @@ void LoginDialog::performLogout()
     userEmail->setPlaceholder("Unknown user", QColor(160,160,160));
     userEmail->setEnabled(true);
 
-    emit loginInfoChangedReopen();
+    emit loggedOut();
+    emit loginInfoChanged();
 
     if (logoutLabel) logoutLabel->setVisible(false);
     info->setName("Logged out");

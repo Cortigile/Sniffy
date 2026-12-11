@@ -254,10 +254,26 @@ Some modules use a common interactive graph, so the same minor controls repeat i
 
 - opens communication with the board,
 - resets the device to a known state,
-- sends the user identity and token to the device if the user is logged in,
+- reads the board's MCU ID and checks firmware protocol compatibility,
+- selects a valid token before sending the user identity and token to the device,
 - waits for token confirmation or demo mode,
 - loads the device configuration and prepared modules,
 - optionally offers to restore the last session for the given board.
+
+A valid cached Full (`FU`) or Extended (`EX`) token is sent immediately, even offline; renewal for
+this board runs in the background. Valid tokens saved by older versions without a recorded license
+tier also keep working. If a signed-in account has only a demo token, an expired token, or no token,
+the application waits up to **2 seconds** for a board-aware renewal. A prompt paid reply is used in
+the first handshake, without a demo connection or extra reset. Otherwise, demo setup starts and the
+same request continues in the background. This budget does not include board detection or the
+firmware's token acknowledgement. Signed-out users connect in demo immediately, without automatic
+renewal or a browser-login prompt.
+
+If a renewal arrives after the token was sent, the current handshake finishes first. A changed
+license tier (including Full/Extended changes or a downgrade to demo) is applied with one reopen;
+an unchanged tier on the same account does not require one. Changing accounts also reopens the board
+to send the new identity. Server denials, such as a device enrollment limit, are
+reported as errors rather than treated as demo grants.
 
 ### Demo mode
 
@@ -275,7 +291,8 @@ The Device module is the first and key module. It displays:
 - Connect and Scan buttons,
 - information about the device, firmware, and protocol,
 - pin mapping for active modules,
-- graphics of the board and its pinout.
+- graphics of the board and its pinout,
+- a **Find device and flash / update firmware** button at the bottom of the panel, which opens Settings → Firmware and starts Install / Flash (see section 8, Firmware update).
 
 ### Switching between board image and pinout
 
@@ -334,6 +351,11 @@ Login is handled by a separate login dialog and server authentication on sniffyl
 - the token is issued for 1 week,
 - the application stores its validity locally,
 - upon expiration or with an invalid session, a firmware update or other protected action will require a new login.
+
+A network failure does not extend the cached expiry, and expired paid tokens are never sent to the
+board. Logging in without a board on the same account does not replace or extend a still-valid paid
+board-use token. Tokens remain per account; each newly connected MCU is still checked for enrollment.
+The locally saved license tier only guides connection timing; firmware still verifies access.
 
 ### When the login is important
 
@@ -427,6 +449,8 @@ The firmware update is designed to be as simple as possible for the user, yet se
 4. Click Install / Flash.
 5. Monitor the progress bar and log.
 6. After completion, let the application reopen the device or reconnect the board manually.
+
+Shortcut: the **Find device and flash / update firmware** button at the bottom of the Device panel does steps 2–4 in one click.
 
 ### What the application checks in the background
 

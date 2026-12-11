@@ -99,7 +99,7 @@ private slots:
     void onOpenLoadSessionRequested(QString deviceName);
     void setMenuSize(bool isWide);
     void openLoginDialog();
-    void updateLoginInfo(const QDateTime &validity, const QByteArray &token, bool authenticationSentManual);
+    void updateLoginInfo(const QDateTime &validity, const QByteArray &token, bool manualLogin);
     void onLoginInfoChanged(); // Update login info widget when logged out
     void openSettingDialog();
     void handleUpdateQuitRequested();

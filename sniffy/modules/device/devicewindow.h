@@ -37,6 +37,7 @@ public:
 
     WidgetSelection *deviceSelection;
     WidgetButtons *deviceConnectButton;
+    WidgetButtons *firmwareButton;
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 

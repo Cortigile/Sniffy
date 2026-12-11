@@ -60,6 +60,24 @@ DeviceWindow::DeviceWindow(QWidget *parent) :
 
     // *************************** end adding widgets to specification area *************************
 
+    // Firmware shortcut pinned below the scroll area so it stays visible however long the specification gets
+    QWidget *firmwareArea = new QWidget(ui->widget_specification);
+    QVBoxLayout *firmwareLayout = new QVBoxLayout(firmwareArea);
+    firmwareLayout->setSpacing(3);
+    firmwareLayout->setContentsMargins(5,0,5,5);
+
+    WidgetSeparator *firmwareSeparator = new WidgetSeparator(firmwareArea,"Firmware");
+    firmwareLayout->addWidget(firmwareSeparator);
+
+    firmwareButton = new WidgetButtons(firmwareArea,1);
+    firmwareButton->setObjectName("firmwarebutton");
+    firmwareButton->setText("Find device and flash / update firmware",0);
+    firmwareButton->setToolTip(tr("Opens Settings > Firmware and installs the latest firmware "
+                                  "to the board found through the ST-Link."));
+    firmwareLayout->addWidget(firmwareButton);
+
+    ui->verticalLayout_specification->addWidget(firmwareArea);
+
     // Create vector pinout widget, overlaid inside widget_device
     pinoutWidget = new PinoutWidget(ui->widget_device);
     pinoutWidget->hide();

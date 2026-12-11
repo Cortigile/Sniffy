@@ -322,6 +322,26 @@ if(SNIFFY_BUILD_AUTH_TESTS)
     target_include_directories(authenticator_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(authenticator_tests PRIVATE Qt6::Widgets Qt6::Network Qt6::Test)
     add_test(NAME authenticator_tests COMMAND authenticator_tests -o -,txt)
+    set(DEVICE_AUTH_TEST_SOURCES ${CPP_FILES})
+    list(FILTER DEVICE_AUTH_TEST_SOURCES EXCLUDE REGEX "/main\\.cpp$")
+    add_executable(devicemediator_tests
+        ../tests/devicemediator_test.cpp
+        ${DEVICE_AUTH_TEST_SOURCES} ${C_FILES} ${UI_FILES} ${HDR_FILES} ${QRC_FILES}
+    )
+    get_target_property(DEVICE_AUTH_INCLUDES ${PROJECT_NAME} INCLUDE_DIRECTORIES)
+    get_target_property(DEVICE_AUTH_DEFINITIONS ${PROJECT_NAME} COMPILE_DEFINITIONS)
+    get_target_property(DEVICE_AUTH_LIBRARIES ${PROJECT_NAME} LINK_LIBRARIES)
+    target_include_directories(devicemediator_tests PRIVATE ${DEVICE_AUTH_INCLUDES})
+    target_compile_definitions(devicemediator_tests PRIVATE ${DEVICE_AUTH_DEFINITIONS})
+    target_link_libraries(devicemediator_tests PRIVATE ${DEVICE_AUTH_LIBRARIES} Qt6::Test)
+    if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(devicemediator_tests PRIVATE -Wa,-mbig-obj)
+    endif()
+    add_test(NAME devicemediator_tests COMMAND devicemediator_tests -platform offscreen -o -,txt)
+    if(TARGET Qt6::QOffscreenIntegrationPlugin)
+        set_tests_properties(devicemediator_tests PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QOffscreenIntegrationPlugin>")
+    endif()
 endif()
 
 option(SNIFFY_BUILD_PROTOCOL_CODEC_TESTS "Build protocol codec unit tests" OFF)

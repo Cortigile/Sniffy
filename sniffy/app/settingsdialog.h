@@ -20,6 +20,9 @@ namespace Ui {
 class SettingsDialog;
 }
 
+class QPushButton;
+class QStackedWidget;
+
 class SettingsDialog : public QDialog
 {
     Q_OBJECT
@@ -31,6 +34,10 @@ public:
 
 private:
     Ui::SettingsDialog *ui;
+
+    QStackedWidget *pages;
+    QPushButton *firmwareNavButton;
+    QWidget *firmwarePage;
 
     WidgetButtons *buttonsRestoreSession;
     WidgetButtons *buttonsSmartSessionGeometry;
@@ -56,6 +63,8 @@ private:
 
 public slots:
     void closeDialog(int isCanceled);
+    // Shows the Firmware page and starts Install / Flash, as if its button had been clicked
+    void openFirmwareInstall();
     void onUserLoginChanged();
     void setUpdateStatusText(const QString &text);
     void onFirmwareOperationReady();

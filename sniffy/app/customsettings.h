@@ -16,6 +16,8 @@ class QWidget;
 class CustomSettings : public QObject
 {
 public:
+    enum class LicenseTier { Unknown, Demo, Full, Extended };
+
     explicit CustomSettings(QObject *parent = nullptr);
 
     static void loadSettings(QString fileName);
@@ -43,6 +45,10 @@ public:
 
     static QByteArray getLoginToken();
     static void setLoginToken(const QByteArray &value);
+    static LicenseTier getTokenTier();
+    static LicenseTier parseLicenseTier(const QString &value);
+    static void setLoginCredential(const QString &email, const QByteArray &token,
+                                   const QDateTime &validity, LicenseTier tier);
 
     static QDateTime getTokenValidity();
     static void setTokenValidity(const QDateTime &value);
@@ -67,6 +73,7 @@ private:
 
     static QString userEmail;
     static QByteArray loginToken;
+    static LicenseTier tokenTier;
     static QDateTime tokenValidity;
     static QDate tokenGeneratedDate;
     static QString lastLoginFailureReason;

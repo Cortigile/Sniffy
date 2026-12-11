@@ -53,12 +53,13 @@ private:
     void reportFailure(const QString &uiMessage, const QString &failureCode, bool clearToken, const QString &color = Graphics::palette().error);
     void checkLoginStatus(const QString &email);
     void openBrowserForAuth(const QString &email);
-    void finalizeSuccess(const QDateTime &validity, const QByteArray &token, bool authenticationSentManual);
+    void finalizeSuccess(bool manualLogin);
 
     void performLogout();
 
 signals:
-    void loginInfoChangedReopen();
+    void loginInfoChanged();
+    void loggedOut();
     void loginFailed(const QString &message);
 
 private slots:

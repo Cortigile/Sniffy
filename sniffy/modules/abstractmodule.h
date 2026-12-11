@@ -98,8 +98,8 @@ public:
 protected:
     QString moduleName;
     QString moduleIconURI;
-    Commands *cmd;
-    ITransport *comm;
+    Commands *cmd = nullptr;
+    ITransport *comm = nullptr;
     QByteArray moduleCommandPrefix;
 
     AbstractSpecification* moduleSpecification = nullptr;

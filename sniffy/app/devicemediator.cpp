@@ -7,10 +7,11 @@
 #include "auth/authenticator.h"
 #include "firmware/firmwarecompatibility.h"
 
-DeviceMediator::DeviceMediator(Authenticator *auth, QObject *parent) 
+DeviceMediator::DeviceMediator(Authenticator *auth, QObject *parent, ITransport *transport)
     : QObject(parent), authenticator(auth)
 {
-    communication = PlatformServices::createTransport(this);
+    communication = transport ? transport : PlatformServices::createTransport(this);
+    if (transport) transport->setParent(this);
 
     connect(communication, SIGNAL(devicesScaned(QList<DeviceDescriptor>)), this, SLOT(newDeviceList(QList<DeviceDescriptor>)), Qt::QueuedConnection);
     connect(communication, &ITransport::connectionOpened, this, &DeviceMediator::onConnectionOpened);
@@ -31,6 +32,14 @@ DeviceMediator::DeviceMediator(Authenticator *auth, QObject *parent)
     deviceSpecificationTimer->setSingleShot(true);
     deviceSpecificationTimer->setInterval(3000);
     connect(deviceSpecificationTimer, &QTimer::timeout, this, &DeviceMediator::onDeviceSpecificationTimeout);
+
+    renewalWaitTimer = new QTimer(this);
+    renewalWaitTimer->setSingleShot(true);
+    renewalWaitTimer->setTimerType(Qt::PreciseTimer);
+    renewalWaitTimer->setInterval(2000);
+    connect(renewalWaitTimer, &QTimer::timeout, this, &DeviceMediator::onRenewalDeadline);
+    connect(authenticator, &Authenticator::authenticationSucceeded, this, &DeviceMediator::onAuthenticationSucceeded);
+    connect(authenticator, &Authenticator::authenticationFailed, this, &DeviceMediator::onAuthenticationFailed);
 
     // initialize ResourceManager aggregates
     resourceManager.reset();
@@ -140,6 +149,12 @@ void DeviceMediator::openDevice(int deviceIndex)
 void DeviceMediator::onConnectionOpened(bool success)
 {
     const quint64 generation = ++connectionGeneration;
+    renewalWaitTimer->stop();
+    waitingForRenewal = false;
+    firstTokenChosen = false;
+    pendingGrantApplication = false;
+    sentTier = CustomSettings::LicenseTier::Unknown;
+    authenticator->setConnectedDevice(QString(), QString(), generation);
     waitingForDeviceSpecification = false;
     waitingForAuthRecovery = false;
     waitingForTokenAck = false;
@@ -185,11 +200,17 @@ void DeviceMediator::requestDeviceSpecification()
 
 void DeviceMediator::beginTokenAuthentication()
 {
-    if (CustomSettings::getLoginToken() == "none") {
+    renewalWaitTimer->stop();
+    waitingForRenewal = false;
+    firstTokenChosen = true;
+    tokenAccount = CustomSettings::getUserEmail();
+    sentTier = CustomSettings::LicenseTier::Demo;
+    if (tokenAccount.isEmpty() || tokenAccount == "Unknown user" || !CustomSettings::hasValidLogin()) {
         finalizeDeviceOpen(pendingDeviceIndex, pendingDevName);
         return;
     }
 
+    sentTier = CustomSettings::getTokenTier();
     QByteArray token = CustomSettings::getLoginToken();
     if (token.size() == 384) {
         token = QByteArray::fromHex(token);
@@ -210,8 +231,14 @@ void DeviceMediator::reopenDeviceAfterLogin()
     // device just spams "wait for serport to be opened" and fails.
     if (!isConnected || currentDeviceIndex < 0 || deviceList.isEmpty()) return;
 
+    const QString account = CustomSettings::getUserEmail();
+    const QString mcu = device->getMcuId();
     autoConnectOnSingleDevice = false;
     pendingReconnectRequest = shutdownConnection(false);
+    if (CustomSettings::hasValidLogin() && !account.isEmpty()) {
+        grantReopenAccount = account;
+        grantReopenMcu = mcu;
+    }
     ShowDeviceModule();
 }
 
@@ -287,6 +314,13 @@ quint64 DeviceMediator::shutdownConnection(bool restartScanner)
 {
     pendingReconnectRequest = 0;
     ++connectionGeneration;
+    renewalWaitTimer->stop();
+    waitingForRenewal = false;
+    firstTokenChosen = false;
+    pendingGrantApplication = false;
+    grantReopenAccount.clear();
+    grantReopenMcu.clear();
+    authenticator->setConnectedDevice(QString(), QString(), connectionGeneration);
     waitingForDeviceSpecification = false;
     waitingForAuthRecovery = false;
     deviceSpecificationTimer->stop();
@@ -302,7 +336,6 @@ quint64 DeviceMediator::disconnectDevice(bool restartScanner)
 {
     if (isConnected)
     {
-        if (authenticator) authenticator->setConnectedDevice(QString(), QString());
         emit saveLayoutUponExit();
         disableModules();
         const quint64 requestId = communication->close(restartScanner);
@@ -536,7 +569,7 @@ void DeviceMediator::finalizeDeviceOpen(int deviceIndex, QString devName)
         return;
     }
     wireRemainingModules();
-    refreshDeviceToken();
+    applyPendingGrant();
 }
 
 void DeviceMediator::wireRemainingModules()
@@ -640,22 +673,101 @@ void DeviceMediator::onDeviceSpecificationReady()
         if (completingAuthRecovery) {
             finalizeDeviceOpen(pendingDeviceIndex, pendingDevName);
         } else {
-            beginTokenAuthentication();
+            if (device->getMcuId().isEmpty()) {
+                failDeviceOpen(tr("Device did not provide its MCU ID. Please reconnect the device."));
+                return;
+            }
+            authenticator->setConnectedDevice(device->getName(), device->getMcuId(), connectionGeneration);
+            chooseFirstToken();
         }
     }
 }
 
 void DeviceMediator::refreshDeviceToken()
 {
-    if (authenticator) {
-        authenticator->setConnectedDevice(device->getName(), device->getMcuId());
-        
-        if (lastTokenRefresh.isValid() && lastTokenRefresh.secsTo(QDateTime::currentDateTime()) < 30 && !isDemoMode) {
-            qDebug() << "Skipping automatic token refresh (last refresh < 30s ago)";
-        } else {
-            lastTokenRefresh = QDateTime::currentDateTime();
-            authenticator->tokenRefresh(device->getName(), device->getMcuId(), isDemoMode);
-        }
+    if (!waitingForRenewal && lastRefreshAccount == CustomSettings::getUserEmail()
+        && lastRefreshMcu == device->getMcuId() && lastTokenRefresh.isValid()
+        && lastTokenRefresh.secsTo(QDateTime::currentDateTime()) < 30) {
+        qDebug() << "[Auth] Skipping renewal for the same account and MCU (last result < 30s ago)";
+        return;
     }
+    authenticator->tokenRefresh(device->getName(), device->getMcuId());
+}
 
+void DeviceMediator::chooseFirstToken()
+{
+    const QString account = CustomSettings::getUserEmail();
+    const bool signedIn = !account.isEmpty() && account != "Unknown user";
+    const bool useFreshGrant = signedIn && account == grantReopenAccount
+        && device->getMcuId() == grantReopenMcu && CustomSettings::hasValidLogin();
+    grantReopenAccount.clear();
+    grantReopenMcu.clear();
+    if (!signedIn || useFreshGrant) {
+        beginTokenAuthentication();
+        return;
+    }
+    if (CustomSettings::hasValidLogin()
+        && CustomSettings::getTokenTier() != CustomSettings::LicenseTier::Demo) {
+        beginTokenAuthentication();
+        refreshDeviceToken();
+        return;
+    }
+    tokenAccount = account;
+    waitingForRenewal = true;
+    renewalWaitTimer->start();
+    refreshDeviceToken();
+}
+
+void DeviceMediator::onRenewalDeadline()
+{
+    if (!isConnected || !waitingForRenewal) return;
+    if (tokenAccount != CustomSettings::getUserEmail()) {
+        reopenDeviceAfterLogin();
+        return;
+    }
+    beginTokenAuthentication();
+}
+
+void DeviceMediator::onAuthenticationSucceeded(const QDateTime &, const QByteArray &, bool)
+{
+    if (!isConnected || firmwareOperationPending
+        || (waitingForDeviceSpecification && !waitingForAuthRecovery)) return;
+    lastRefreshAccount = CustomSettings::getUserEmail();
+    lastRefreshMcu = device->getMcuId();
+    lastTokenRefresh = QDateTime::currentDateTime();
+    if (waitingForRenewal) {
+        beginTokenAuthentication();
+        return;
+    }
+    if (!firstTokenChosen) return;
+    pendingGrantApplication = true;
+    // The old token's ACK must finish before a late result can reopen the transport.
+    if (!waitingForTokenAck && !waitingForAuthRecovery)
+        applyPendingGrant();
+}
+
+void DeviceMediator::onAuthenticationFailed(const QString &code, const QString &message)
+{
+    if (!isConnected || firmwareOperationPending) return;
+    lastRefreshAccount = CustomSettings::getUserEmail();
+    lastRefreshMcu = device->getMcuId();
+    lastTokenRefresh = QDateTime::currentDateTime();
+    if (!code.startsWith("network-") && !code.startsWith("http-"))
+        emit popupMessageRequested(message);
+    if (waitingForRenewal)
+        onRenewalDeadline();
+}
+
+void DeviceMediator::applyPendingGrant()
+{
+    if (!pendingGrantApplication) return;
+    pendingGrantApplication = false;
+    const auto tier = CustomSettings::getTokenTier();
+    const auto effectiveTier = isDemoMode ? CustomSettings::LicenseTier::Demo : sentTier;
+    const bool tierChanged = tier != CustomSettings::LicenseTier::Unknown
+        && (effectiveTier == CustomSettings::LicenseTier::Unknown
+            ? tier == CustomSettings::LicenseTier::Demo : tier != effectiveTier);
+    const bool reopen = tokenAccount != CustomSettings::getUserEmail() || tierChanged;
+    if (reopen)
+        reopenDeviceAfterLogin();
 }

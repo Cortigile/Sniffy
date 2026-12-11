@@ -72,7 +72,7 @@ MainWindow::MainWindow(QWidget *parent):
     connect(sett, &SettingsDialog::loadSessionRequested, this, &MainWindow::onSettingsLoadSessionRequested);
     
     logindial = new LoginDialog(authenticator, this);
-    connect(logindial, &LoginDialog::loginInfoChangedReopen, sett, &SettingsDialog::onUserLoginChanged);
+    connect(logindial, &LoginDialog::loginInfoChanged, sett, &SettingsDialog::onUserLoginChanged);
 
     WidgetSeparator *sep = new WidgetSeparator(ui->centralwidget);
     //ui->widget->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
@@ -82,7 +82,7 @@ MainWindow::MainWindow(QWidget *parent):
     setupMainWindowComponents();
 
 #ifdef Q_OS_WASM
-    // LoginDialog's earlier connection stores the token before the browser workspace is revealed.
+    // Authenticator stores the credential before the browser workspace is revealed.
     connect(authenticator, &Authenticator::authenticationSucceeded, this, [this]() {
         if (!CustomSettings::hasValidLogin()) {
             qWarning() << "[Login] Browser startup received an invalid or expired token";
@@ -148,6 +148,7 @@ MainWindow::MainWindow(QWidget *parent):
     connect(sett, &SettingsDialog::firmwareOperationRequested, deviceMediator, &DeviceMediator::prepareFirmwareOperation);
     connect(deviceMediator, &DeviceMediator::firmwareOperationReady, sett, &SettingsDialog::onFirmwareOperationReady);
     connect(sett, &SettingsDialog::firmwareOperationFinished, deviceMediator, &DeviceMediator::finishFirmwareOperation);
+    connect(deviceMediator->getDevice(), &Device::firmwareInstallRequested, sett, &SettingsDialog::openFirmwareInstall);
     connect(deviceMediator,&DeviceMediator::loadLayoutUponOpen,this,&MainWindow::onOpenLoadSessionRequested,Qt::DirectConnection);
     connect(deviceMediator,&DeviceMediator::saveLayoutUponExit,this,&MainWindow::onExitSaveSessionRequested,Qt::DirectConnection);
 
@@ -362,8 +363,8 @@ void MainWindow::setupMainWindowComponents(){
     connect(footer,&WidgetFooter::sizeClicked,this,&MainWindow::setMenuSize);
     connect(footer,&WidgetFooter::settingsClicked,this,&MainWindow::openSettingDialog);
     connect(loginInfo,&WidgetLoginInfo::loginDialogClicked,this,&MainWindow::openLoginDialog);
-    connect(logindial,&LoginDialog::loginInfoChangedReopen,deviceMediator,&DeviceMediator::reopenDeviceAfterLogin);
-    connect(logindial,&LoginDialog::loginInfoChangedReopen,this,&MainWindow::onLoginInfoChanged);
+    connect(logindial,&LoginDialog::loggedOut,deviceMediator,&DeviceMediator::reopenDeviceAfterLogin);
+    connect(logindial,&LoginDialog::loginInfoChanged,this,&MainWindow::onLoginInfoChanged);
     connect(authenticator, &Authenticator::authenticationSucceeded, this, &MainWindow::updateLoginInfo);
     connect(authenticator, &Authenticator::popupMessageRequested, this, &MainWindow::showBottomLeftPopup);
     connect(deviceMediator, &DeviceMediator::popupMessageRequested, this, &MainWindow::showBottomLeftPopup);
@@ -391,11 +392,11 @@ void MainWindow::openLoginDialog()
     logindial->open();
 }
 
-void MainWindow::updateLoginInfo(const QDateTime &validity, const QByteArray &token, bool forceReconnect)
+void MainWindow::updateLoginInfo(const QDateTime &validity, const QByteArray &token, bool manualLogin)
 {
     Q_UNUSED(validity);
     Q_UNUSED(token);
-    Q_UNUSED(forceReconnect);
+    Q_UNUSED(manualLogin);
     loginInfo->updateInfo();
 }
 
