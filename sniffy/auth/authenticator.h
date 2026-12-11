@@ -8,6 +8,7 @@
 #include <QNetworkReply>
 #include <QTimer>
 #include <QPointer>
+#include <optional>
 
 class Authenticator : public QObject {
     Q_OBJECT
@@ -22,11 +23,11 @@ public slots:
     void startPolling(bool immediate = true);
     // Stop polling
     void stopPolling();
-    // Convenience token refresh using values from settings; optional device name and MCU ID; optional demo mode flag
-    void tokenRefresh(const QString &deviceName = QString(), const QString &mcuId = QString(), bool isDemoMode = false);
+    // Starts or queues one renewal for the current account and connection.
+    bool tokenRefresh(const QString &deviceName = QString(), const QString &mcuId = QString());
     
     // Set the currently connected device info to be used in all requests
-    void setConnectedDevice(const QString &name, const QString &id);
+    void setConnectedDevice(const QString &name, const QString &id, quint64 generation = 0);
 
     // Get the persistent session ID
     QString getSessionId() const { return currentSessionId; }
@@ -40,7 +41,7 @@ public slots:
 signals:
     void requestStarted();
     void requestFinished();
-    void authenticationSucceeded(const QDateTime &validity, const QByteArray &token, bool forceReconnect);
+    void authenticationSucceeded(const QDateTime &validity, const QByteArray &token, bool manualLogin);
     void authenticationFailed(const QString &code, const QString &uiMessage);
     void sessionStarted(const QString &sessionId); // Emitted when browser auth session is created
     // Generic UI notification request; MainWindow can show a small popup/toast
@@ -53,7 +54,19 @@ private slots:
 
 private:
     friend class AuthenticatorTest;
+    friend class DeviceMediatorTest;
 
+    struct RequestContext {
+        QString account;
+        QString email;
+        QString device;
+        QString mcu;
+        quint64 generation = 0;
+        bool manual = false;
+    };
+    bool isCurrentContext(const RequestContext &context) const;
+    void cancelRequest();
+    void startPendingRefresh();
     void startRequest(const QString &email, const QString &deviceName, const QString &mcuId);
     void postAuthRequest(const QString &email, const QString &deviceName, const QString &mcuId);
 #ifdef Q_OS_WASM
@@ -73,6 +86,9 @@ private:
     QString pendingManualEmail;
     QString currentDeviceName;
     QString currentMcuId;
+    quint64 connectionGeneration = 0;
+    RequestContext currentRequest;
+    std::optional<RequestContext> pendingRefresh;
 };
 
 #endif // AUTHENTICATOR_H

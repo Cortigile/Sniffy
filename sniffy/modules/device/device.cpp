@@ -13,6 +13,7 @@ Device::Device(QObject *parent)
     moduleIconURI = Graphics::getCommonPath()+"icon_not_connected.png";
 
     connect(deviceWindow->deviceConnectButton,SIGNAL(clicked(int)),this,SLOT(deviceConnection(int)));
+    connect(deviceWindow->firmwareButton,&WidgetButtons::clicked,this,&Device::firmwareInstallRequested);
 }
 
 //this is GUI so it should be in deviceWindow.cpp

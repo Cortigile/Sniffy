@@ -162,24 +162,24 @@ SettingsDialog::SettingsDialog(Authenticator *auth, QWidget *parent) : QDialog(p
     navigationLayout->setSpacing(2);
     navigationLayout->setContentsMargins(0, 0, 0, 0);
 
-    auto *pages = new QStackedWidget(ui->widget);
+    pages = new QStackedWidget(ui->widget);
 
     auto *navigationGroup = new QButtonGroup(this);
     navigationGroup->setExclusive(true);
 
     auto *generalButton = createSettingsMenuButton(navigationPanel, "General");
     auto *appearanceButton = createSettingsMenuButton(navigationPanel, "Appearance");
-    auto *fwUpdateButton = createSettingsMenuButton(navigationPanel, "Firmware");
+    firmwareNavButton = createSettingsMenuButton(navigationPanel, "Firmware");
     auto *aboutButton = createSettingsMenuButton(navigationPanel, "About");
 
     navigationGroup->addButton(generalButton, 0);
     navigationGroup->addButton(appearanceButton, 1);
-    navigationGroup->addButton(fwUpdateButton, 2);
+    navigationGroup->addButton(firmwareNavButton, 2);
     navigationGroup->addButton(aboutButton, 3);
 
     navigationLayout->addWidget(generalButton);
     navigationLayout->addWidget(appearanceButton);
-    navigationLayout->addWidget(fwUpdateButton);
+    navigationLayout->addWidget(firmwareNavButton);
     navigationLayout->addWidget(aboutButton);
     navigationLayout->addStretch();
 
@@ -226,7 +226,7 @@ SettingsDialog::SettingsDialog(Authenticator *auth, QWidget *parent) : QDialog(p
 
     pages->addWidget(appearancePage);
 
-    auto *firmwarePage = new QWidget(pages);
+    firmwarePage = new QWidget(pages);
     auto *firmwareLayout = createSettingsPageLayout(firmwarePage);
 
     // --- Flasher Section ---
@@ -346,7 +346,7 @@ SettingsDialog::SettingsDialog(Authenticator *auth, QWidget *parent) : QDialog(p
 
     buttonsDone = new WidgetButtons(ui->widget, 2);
     buttonsDone->setText("  Save  ", 0);
-    buttonsDone->setText(" Cancel ", 1);
+    buttonsDone->setText(" Close ", 1);
     dialogLayout->addWidget(buttonsDone);
 
     ui->widget->setLayout(dialogLayout);
@@ -382,6 +382,14 @@ void SettingsDialog::open()
     this->show();
     this->raise();
     this->activateWindow();
+}
+
+void SettingsDialog::openFirmwareInstall()
+{
+    firmwareNavButton->setChecked(true);
+    pages->setCurrentWidget(firmwarePage);
+    open();
+    onFlashButtonClicked(0);
 }
 
 void SettingsDialog::closeDialog(int isCanceled)

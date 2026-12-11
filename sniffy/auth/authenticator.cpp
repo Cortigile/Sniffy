@@ -10,6 +10,7 @@
 #include <QJsonObject>
 #include <QUuid>
 #include <QRegularExpression>
+#include <QScopeGuard>
 
 #include "app/customsettings.h"
 
@@ -47,8 +48,10 @@ void Authenticator::setDemoMode(bool demo)
 
 void Authenticator::checkLogin(const QString &email)
 {
-    if (currentReply)
-        return; // already running
+    if (currentReply && authenticationSentManual)
+        return;
+    cancelRequest();
+    pendingRefresh.reset();
     authenticationSentManual = true;
     beginManualAttempt(email);
     
@@ -60,11 +63,36 @@ void Authenticator::checkLogin(const QString &email)
     startRequest(pendingManualEmail, currentDeviceName, currentMcuId);
 }
 
-void Authenticator::setConnectedDevice(const QString &name, const QString &id)
+void Authenticator::setConnectedDevice(const QString &name, const QString &id, quint64 generation)
 {
+    if (currentDeviceName == name && currentMcuId == id && connectionGeneration == generation)
+        return;
+    const bool restartManual = currentReply && authenticationSentManual;
+    cancelRequest();
+    pendingRefresh.reset();
     qDebug() << "[Auth] Device info updated:" << name << id;
     currentDeviceName = name;
     currentMcuId = id;
+    connectionGeneration = generation;
+    if (restartManual)
+        startRequest(pendingManualEmail, name, id);
+}
+
+bool Authenticator::isCurrentContext(const RequestContext &context) const
+{
+    return context.account == CustomSettings::getUserEmail()
+        && context.mcu == currentMcuId && context.generation == connectionGeneration;
+}
+
+void Authenticator::cancelRequest()
+{
+    timeoutTimer->stop();
+    const auto reply = currentReply;
+    currentReply = nullptr;
+    if (reply) {
+        reply->abort();
+        reply->deleteLater();
+    }
 }
 
 void Authenticator::startPolling(bool immediate)
@@ -81,30 +109,46 @@ void Authenticator::stopPolling()
 {
     pollTimer->stop();
     // Do NOT clear currentSessionId - it persists for the app lifetime
-    if (currentReply) {
-        currentReply->abort();
-        currentReply = nullptr;
-    }
+    // Closing the login dialog must not cancel an unrelated board renewal.
+    if (authenticationSentManual)
+        cancelRequest();
     authenticationSentManual = false;
     emit requestFinished();
+    QTimer::singleShot(0, this, &Authenticator::startPendingRefresh);
     qDebug() << "[Auth] Polling stopped";
 }
 
-void Authenticator::tokenRefresh(const QString &deviceName, const QString &mcuId, bool isDemoMode)
+bool Authenticator::tokenRefresh(const QString &deviceName, const QString &mcuId)
 {
-    if(currentReply) return; // Request already in progress
     const QString email = CustomSettings::getUserEmail();
-    if (email.isEmpty() || email == "Unknown user") return;
+    if (email.isEmpty() || email == "Unknown user") return false;
+    if (currentReply || authenticationSentManual) {
+        if (!currentReply || currentRequest.manual || !isCurrentContext(currentRequest))
+            pendingRefresh = RequestContext{email, email, deviceName, mcuId, connectionGeneration, false};
+        return true;
+    }
     authenticationSentManual = false;
     
-    qDebug() << "[Auth] Token refresh requested for" << email << "Device:" << deviceName << "MCU_ID:" << mcuId << "Demo:" << isDemoMode;
+    qDebug() << "[Auth] Token refresh requested for" << email << "Device:" << deviceName << "MCU_ID:" << mcuId;
     // For refresh, use the renewal flow with device info
     startRequest(email, deviceName, mcuId);
+    return true;
+}
+
+void Authenticator::startPendingRefresh()
+{
+    if (!pendingRefresh || currentReply || authenticationSentManual)
+        return;
+    const RequestContext context = *pendingRefresh;
+    pendingRefresh.reset();
+    if (isCurrentContext(context))
+        tokenRefresh(context.device, context.mcu);
 }
 
 void Authenticator::startRequest(const QString &email, const QString &deviceName, const QString &mcuId)
 {
-
+    currentRequest = {CustomSettings::getUserEmail(), email, deviceName, mcuId,
+                      connectionGeneration, authenticationSentManual};
     qDebug() << "[Auth] Starting" << "request for" << email 
                 << "Device:" << deviceName << "MCU_ID:" << mcuId 
                 << "Session:" << currentSessionId;
@@ -162,6 +206,13 @@ void Authenticator::handleWebSessionReply(QNetworkReply *reply)
 
     webNonce = session.value(QStringLiteral("nonce")).toString();
     const QString sessionEmail = session.value(QStringLiteral("email")).toString();
+    if (!authenticationSentManual && sessionEmail != currentRequest.email) {
+        emit requestFinished();
+        emit authenticationFailed(QStringLiteral("web-account-changed"),
+                                  tr("The website account changed. Please reload this page to sign in again."));
+        return;
+    }
+    currentRequest.email = sessionEmail;
     if (authenticationSentManual) pendingManualEmail = sessionEmail;
     postAuthRequest(sessionEmail, deviceName, mcuId);
 }
@@ -237,8 +288,18 @@ void Authenticator::checkAuthStatus()
 
 void Authenticator::onFinished(QNetworkReply *reply)
 {
-    if (timeoutTimer) timeoutTimer->stop();
     if (reply != currentReply) { reply->deleteLater(); return; }
+    if (timeoutTimer) timeoutTimer->stop();
+    const auto pendingGuard = qScopeGuard([this]() {
+        QTimer::singleShot(0, this, &Authenticator::startPendingRefresh);
+    });
+    if (!isCurrentContext(currentRequest)) {
+        currentReply = nullptr;
+        reply->deleteLater();
+        qDebug() << "[Auth] Ignoring response for an obsolete account or connection";
+        emit requestFinished();
+        return;
+    }
 #ifdef Q_OS_WASM
     if (reply->property("sniffyKind").toString() == QLatin1String("webSession")) {
         handleWebSessionReply(reply);
@@ -246,7 +307,7 @@ void Authenticator::onFinished(QNetworkReply *reply)
     }
 #endif
     currentReply = nullptr;
-    bool forceReconnect = authenticationSentManual;
+    const RequestContext request = currentRequest;
     
     // Don't emit requestFinished during polling - keep the UI in "waiting" state
     if (!pollTimer->isActive()) {
@@ -390,7 +451,7 @@ void Authenticator::onFinished(QNetworkReply *reply)
     
     const QByteArray token = tokenString.toLatin1();
     
-    if (!validity.isValid() || token.isEmpty()) {
+    if (!validity.isValid() || validity <= QDateTime::currentDateTime() || token.isEmpty()) {
         if (pollTimer->isActive()) {
             return; // Continue polling
         }
@@ -399,29 +460,36 @@ void Authenticator::onFinished(QNetworkReply *reply)
         return;
     }
 
+    if (!isCurrentContext(request)) {
+        qDebug() << "[Auth] Credential context changed while handling the response";
+        return;
+    }
+
     // SUCCESS! Stop polling if we were polling
     if (pollTimer->isActive()) {
         stopPolling();
     }
 
-    // Manual login success should reopen the device once so the MCU receives
-    // the new token. A background change between demo and paid access also needs
-    // a handshake, including downgrades; unchanged access must not reconnect.
-    QString context = jsonObj["context"].toString();
-    const QString license = jsonObj.contains("license") ? jsonObj["license"].toString() : QString();
-    if (!authenticationSentManual && !license.isEmpty()
-        && connectedInDemoMode != (license == "DE")) {
-        forceReconnect = true;
-    }
-    qDebug() << "[Auth] New Token generated: valid till" << validity.toString("yyyy-MM-dd") << "(Context:" << context << ", License:" << license << ") " << (forceReconnect ? "- forcing device reconnection" : "- no device reconnection");
+    const auto tier = CustomSettings::parseLicenseTier(jsonObj["license"].toString());
+    const auto cachedTier = CustomSettings::getTokenTier();
+    const bool preserveBoardGrant = request.mcu.isEmpty()
+        && request.email == CustomSettings::getUserEmail() && CustomSettings::hasValidLogin()
+        && (cachedTier == CustomSettings::LicenseTier::Full || cachedTier == CustomSettings::LicenseTier::Extended);
+    if (!preserveBoardGrant)
+        CustomSettings::setLoginCredential(request.email, token, validity, tier);
+    qDebug() << "[Auth] Credential accepted, valid till" << CustomSettings::getTokenValidity();
     
-    emit authenticationSucceeded(validity, token, forceReconnect);
+    // A board-aware manual result also satisfies any renewal queued behind that login.
+    if (pendingRefresh && pendingRefresh->mcu == request.mcu
+        && pendingRefresh->generation == request.generation)
+        pendingRefresh.reset();
     authenticationSentManual = false;
+    emit authenticationSucceeded(CustomSettings::getTokenValidity(), CustomSettings::getLoginToken(), request.manual);
     pendingManualEmail.clear();
-    if(!connectedInDemoMode){
+    if(!request.manual && !connectedInDemoMode){
         // request small popup only on automatic prolongation
         const QString tip = QObject::tr("Login valid till %1")
-                                .arg(validity.date().toString("dd.MM.yyyy"));
+                                .arg(CustomSettings::getTokenValidity().date().toString("dd.MM.yyyy"));
         emit popupMessageRequested(tip);
     }
 }

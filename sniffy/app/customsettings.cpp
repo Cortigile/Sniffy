@@ -16,6 +16,7 @@ bool CustomSettings::smartSessionLayoutGeometry = false;
 QString CustomSettings::userEmail;
 
 QByteArray CustomSettings::loginToken;
+CustomSettings::LicenseTier CustomSettings::tokenTier = LicenseTier::Unknown;
 QDateTime CustomSettings::tokenValidity;
 QDate CustomSettings::tokenGeneratedDate;
 QString CustomSettings::lastLoginFailureReason;
@@ -47,6 +48,8 @@ void CustomSettings::loadSettings(QString fileName)
             userEmail.clear();
         }
         loginToken = settings.value("token").toByteArray();
+        tokenTier = loginToken.isEmpty() || loginToken == "none" || userEmail.isEmpty()
+            ? LicenseTier::Unknown : parseLicenseTier(settings.value("tokenTier").toString());
 
         tokenValidity = settings.value("validity").toDateTime();
         tokenGeneratedDate = settings.value("tokenGeneratedDate").toDate();
@@ -57,6 +60,7 @@ void CustomSettings::loadSettings(QString fileName)
         smartSessionLayoutGeometry = false;
         userEmail = "Unknown user";
         loginToken = "none";
+        tokenTier = LicenseTier::Unknown;
         tokenValidity = QDateTime(QDate(2000,1,1),QTime(0,0));
         tokenGeneratedDate = QDate();
         lastLoginFailureReason = "";
@@ -78,14 +82,15 @@ void CustomSettings::saveSettings()
     }else{
         settings.setValue("email", userEmail);
     }
-    // Safeguard: do not overwrite an existing valid token with an empty placeholder inadvertently
-    if(loginToken.isEmpty()){
-        QByteArray existing = settings.value("token").toByteArray();
-        if(!existing.isEmpty()){
-            loginToken = existing; // preserve previous token
-        }
-    }
     settings.setValue("token", loginToken);
+    QString tier;
+    switch (tokenTier) {
+    case LicenseTier::Demo: tier = QStringLiteral("DE"); break;
+    case LicenseTier::Full: tier = QStringLiteral("FU"); break;
+    case LicenseTier::Extended: tier = QStringLiteral("EX"); break;
+    case LicenseTier::Unknown: break;
+    }
+    settings.setValue("tokenTier", tier);
     settings.setValue("validity", tokenValidity);
     settings.setValue("tokenGeneratedDate", tokenGeneratedDate);
     settings.setValue("last_login_failure", lastLoginFailureReason);
@@ -150,7 +155,13 @@ QString CustomSettings::getUserEmail()
 
 void CustomSettings::setUserEmail(const QString &value)
 {
-    userEmail = value;
+    const QString email = value == "Unknown user" ? QString() : value.trimmed();
+    if (userEmail != email) {
+        setLoginToken("none");
+        tokenValidity = QDateTime();
+        tokenGeneratedDate = QDate();
+    }
+    userEmail = email;
 }
 
 QByteArray CustomSettings::getLoginToken()
@@ -160,7 +171,34 @@ QByteArray CustomSettings::getLoginToken()
 
 void CustomSettings::setLoginToken(const QByteArray &value)
 {
+    if (loginToken != value || value.isEmpty() || value == "none")
+        tokenTier = LicenseTier::Unknown;
     loginToken = value;
+}
+
+CustomSettings::LicenseTier CustomSettings::getTokenTier()
+{
+    return tokenTier;
+}
+
+CustomSettings::LicenseTier CustomSettings::parseLicenseTier(const QString &value)
+{
+    if (value == "DE") return LicenseTier::Demo;
+    if (value == "FU") return LicenseTier::Full;
+    if (value == "EX") return LicenseTier::Extended;
+    return LicenseTier::Unknown;
+}
+
+void CustomSettings::setLoginCredential(const QString &email, const QByteArray &token,
+                                       const QDateTime &validity, LicenseTier tier)
+{
+    setUserEmail(email);
+    setLoginToken(token);
+    tokenTier = token.isEmpty() || token == "none" || userEmail.isEmpty() ? LicenseTier::Unknown : tier;
+    tokenValidity = validity;
+    tokenGeneratedDate = QDate::currentDate();
+    lastLoginFailureReason.clear();
+    saveSettings();
 }
 
 QDateTime CustomSettings::getTokenValidity()

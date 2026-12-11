@@ -37,6 +37,11 @@ Each permitted port is probed with `IDN?;`, then the app connects at 921600 baud
 a nonce. The token request to `sniffy_auth_check_sec.php` then carries the nonce. The server takes the
 email from the session, never from the request. Without a nonce the desktop flow is unchanged.
 
+Board-aware renewal uses the shared client's token-selection rules: valid cached paid tokens are
+sent immediately; demo/expired/missing credentials for a signed-in account get at most two seconds
+of added waiting before demo setup. The WordPress session lookup and token request share that one
+wait budget. A late tier change is applied once, after the current firmware acknowledgement.
+
 **Loading screen.** `sniffy/platform/web/shell.html` replaces Qt's default page with a dark Sniffy
 screen in the sniffylab.com colors, matching the *Sniffy Dark* theme that the browser build uses by
 default (`DEFAULT_THEME_INDEX` in `sniffy/app/customsettings.cpp`; desktop keeps Dawn). The bar shows Wasm download percentage when an uncompressed content length is available;

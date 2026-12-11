@@ -24,7 +24,7 @@ class DeviceMediator : public QObject
 {
     Q_OBJECT
 public:
-    explicit DeviceMediator(Authenticator *authenticator, QObject *parent = nullptr);
+    explicit DeviceMediator(Authenticator *authenticator, QObject *parent = nullptr, ITransport *transport = nullptr);
     ~DeviceMediator();
     QList<QSharedPointer<AbstractModule>> createModulesList();
     QList<QSharedPointer<AbstractModule>> getModulesList();   
@@ -52,11 +52,17 @@ signals:
     void firmwareOperationReady();
 
 private:
+    friend class DeviceMediatorTest;
     void wireRemainingModules();
     quint64 shutdownConnection(bool restartScanner);
     void requestDeviceSpecification();
     void beginTokenAuthentication();
     void refreshDeviceToken();
+    void chooseFirstToken();
+    void onRenewalDeadline();
+    void onAuthenticationSucceeded(const QDateTime &, const QByteArray &, bool);
+    void onAuthenticationFailed(const QString &code, const QString &message);
+    void applyPendingGrant();
     void failDeviceOpen(const QString &message);
 
     QList<DeviceDescriptor> deviceList;
@@ -77,6 +83,16 @@ private:
     Authenticator *authenticator = nullptr;
 
     QDateTime lastTokenRefresh;
+    QString lastRefreshAccount;
+    QString lastRefreshMcu;
+    QTimer *renewalWaitTimer = nullptr;
+    bool waitingForRenewal = false;
+    bool firstTokenChosen = false;
+    bool pendingGrantApplication = false;
+    CustomSettings::LicenseTier sentTier = CustomSettings::LicenseTier::Unknown;
+    QString tokenAccount;
+    QString grantReopenAccount;
+    QString grantReopenMcu;
 
     // Deterministic authentication: wait for FW token ACK before wiring modules
     bool waitingForTokenAck = false;

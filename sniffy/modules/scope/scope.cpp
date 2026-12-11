@@ -398,7 +398,9 @@ void Scope::updateFFT()
 
 void Scope::stopSampling(){
     samplingActive = false;
-    comm->write(cmd->SCOPE+":"+cmd->STOP+";");
+    // The application can close before board authentication has wired the modules.
+    if (comm)
+        comm->write(cmd->SCOPE+":"+cmd->STOP+";");
     setModuleStatus(ModuleStatus::PAUSE);
     if (scpWindow)
         updateHistoryControls();

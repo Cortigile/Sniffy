@@ -254,10 +254,26 @@ Některé moduly používají společný interaktivní graf, takže se stejné d
 
 - otevře komunikaci s deskou,
 - provede reset zařízení do známého stavu,
-- pošle do zařízení identitu uživatele a token, pokud je uživatel přihlášený,
+- načte MCU ID desky a ověří kompatibilitu protokolu firmware,
+- vybere platný token a poté pošle do zařízení identitu uživatele a token,
 - čeká na potvrzení tokenu nebo demo režimu,
 - načte konfiguraci zařízení a připravené moduly,
 - případně nabídne obnovu poslední session pro danou desku.
+
+Platný uložený token Full (`FU`) nebo Extended (`EX`) se odešle okamžitě, i bez internetu; obnova
+pro tuto desku probíhá na pozadí. Nadále fungují i platné tokeny ze starších verzí bez uloženého typu
+licence. Pokud má přihlášený účet pouze demo token, token s prošlou platností nebo žádný token,
+aplikace počká nejvýše **2 sekundy** na obnovu s MCU ID desky. Rychlá odpověď s placenou licencí se
+použije už při prvním handshaku, bez demo připojení a dalšího resetu. Jinak začne nastavení demo
+režimu a stejný požadavek pokračuje na pozadí. Tento limit nezahrnuje detekci desky ani potvrzení
+tokenu firmwarem. Odhlášený uživatel se připojí rovnou v demo režimu, bez automatické obnovy
+a bez výzvy k přihlášení v prohlížeči.
+
+Pokud obnova dorazí až po odeslání tokenu, nejprve se dokončí aktuální handshake. Změna typu licence
+(včetně přechodu Full/Extended nebo přechodu do demo režimu) se použije jedním opětovným otevřením
+desky; beze změny licence není další otevření potřeba. Odmítnutí serverem, například kvůli limitu
+registrovaných zařízení, se zobrazí jako chyba, nikoli jako vydání demo tokenu. Výjimkou je změna
+účtu: deska se znovu otevře, aby přijala novou identitu uživatele.
 
 ### Demo režim
 
@@ -275,7 +291,8 @@ Modul Device je první a klíčový modul. Zobrazuje:
 - tlačítka Connect a Scan,
 - informace o zařízení, firmware a protokolu,
 - mapování pinů pro aktivní moduly,
-- grafiku desky a její pinout.
+- grafiku desky a její pinout,
+- tlačítko **Find device and flash / update firmware** ve spodní části panelu, které otevře Settings → Firmware a spustí Install / Flash (viz kapitola 8, Aktualizace firmware).
 
 ### Přepínání obrázku desky a pinoutu
 
@@ -334,6 +351,12 @@ Přihlášení řeší samostatný login dialog a serverová autentizace na snif
 - token je vydaný na 1 týden,
 - aplikace ukládá jeho platnost lokálně,
 - při vypršení platnosti nebo při neplatném session bude firmware update nebo jiná chráněná akce požadovat nové přihlášení.
+
+Výpadek sítě neprodlužuje uloženou platnost a placené tokeny s prošlou platností se do desky
+neodesílají. Přihlášení bez desky ke stejnému účtu nenahradí ani neprodlouží dosud platný placený
+token pro použití desky. Tokeny zůstávají společné pro účet; u každého nově připojeného MCU se
+přesto ověřuje registrace. Uložený typ licence určuje pouze načasování připojení; oprávnění nadále
+ověřuje firmware.
 
 ### Kdy je login důležitý
 
@@ -427,6 +450,8 @@ Firmware update je navržený tak, aby byl pro uživatele co nejjednodušší, a
 4. Klikněte na Install / Flash.
 5. Sledujte progress bar a log.
 6. Po dokončení nechte aplikaci zařízení znovu otevřít nebo desku znovu připojte.
+
+Zkratka: tlačítko **Find device and flash / update firmware** ve spodní části panelu Device provede kroky 2–4 jedním kliknutím.
 
 ### Co aplikace kontroluje na pozadí
 
