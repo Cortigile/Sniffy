@@ -320,6 +320,10 @@ if(SNIFFY_BUILD_AUTH_TESTS)
         app/customsettings.cpp
     )
     target_include_directories(authenticator_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(authenticator_tests PRIVATE
+        APP_VERSION=\"${SNIFFY_DESKTOP_VERSION}\"
+        SNIFFY_PROTOCOL_VERSION=${SNIFFY_PROTOCOL_VERSION}
+    )
     target_link_libraries(authenticator_tests PRIVATE Qt6::Widgets Qt6::Network Qt6::Test)
     add_test(NAME authenticator_tests COMMAND authenticator_tests -o -,txt)
     set(DEVICE_AUTH_TEST_SOURCES ${CPP_FILES})

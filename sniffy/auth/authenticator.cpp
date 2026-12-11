@@ -1,5 +1,6 @@
 #include "authenticator.h"
 #include "app/serverendpoints.h"
+#include "firmware/firmwarecompatibility.h"
 
 #include <QNetworkRequest>
 #include <QUrl>
@@ -63,8 +64,11 @@ void Authenticator::checkLogin(const QString &email)
     startRequest(pendingManualEmail, currentDeviceName, currentMcuId);
 }
 
-void Authenticator::setConnectedDevice(const QString &name, const QString &id, quint64 generation)
+void Authenticator::setConnectedDevice(const QString &name, const QString &id, quint64 generation,
+                                      const QString &fwVersion, const QString &protocolVersion)
 {
+    currentFwVersion = id.isEmpty() ? QString() : fwVersion;
+    currentProtocolVersion = id.isEmpty() ? QString() : protocolVersion;
     if (currentDeviceName == name && currentMcuId == id && connectionGeneration == generation)
         return;
     const bool restartManual = currentReply && authenticationSentManual;
@@ -228,6 +232,22 @@ void Authenticator::postAuthRequest(const QString &email, const QString &deviceN
     if (!deviceName.isEmpty()) query.addQueryItem("Device_name", deviceName);
     if (!mcuId.isEmpty()) query.addQueryItem("MCU_ID", mcuId);
     if (!currentSessionId.isEmpty()) query.addQueryItem("session_id", currentSessionId);
+    query.addQueryItem("app_version", FirmwareCompatibility::applicationVersionText());
+#ifdef Q_OS_WASM
+    query.addQueryItem("app_platform", QStringLiteral("web"));
+#elif defined(Q_OS_WIN)
+    query.addQueryItem("app_platform", QStringLiteral("windows"));
+#elif defined(Q_OS_MACOS)
+    query.addQueryItem("app_platform", QStringLiteral("macos"));
+#elif defined(Q_OS_LINUX)
+    query.addQueryItem("app_platform", QStringLiteral("linux"));
+#else
+    query.addQueryItem("app_platform", QSysInfo::productType());
+#endif
+    if (!mcuId.isEmpty() && mcuId == currentMcuId) {
+        if (!currentFwVersion.isEmpty()) query.addQueryItem("fw_version", currentFwVersion);
+        if (!currentProtocolVersion.isEmpty()) query.addQueryItem("protocol", currentProtocolVersion);
+    }
 #ifdef Q_OS_WASM
     // The server takes the identity from the WordPress session; the nonce proves this request is ours.
     query.addQueryItem("web_nonce", webNonce);

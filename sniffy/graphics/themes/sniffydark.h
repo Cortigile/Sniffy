@@ -28,7 +28,7 @@
 #define SNIFFY_DARK_BLUE "#2f8fe6"
 #define SNIFFY_DARK_TEAL "#22a58b"
 #define SNIFFY_DARK_RED "#e4505a"
-#define SNIFFY_DARK_MINT "#3ddc97"
+#define SNIFFY_DARK_MINT "#96cb02"
 
 /* DERIVED SHADES */
 #define SNIFFY_DARK_RAISED "#1b2a34"        // card + ~5 % white (website ghost button)

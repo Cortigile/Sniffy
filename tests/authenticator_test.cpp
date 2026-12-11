@@ -1,9 +1,12 @@
 #include <QtTest>
 #include <QTemporaryDir>
+#include <QSysInfo>
+#include <QUrlQuery>
 
 #include "auth/authenticator.h"
 #include "app/customsettings.h"
 #include "auth_test_network.h"
+#include "firmware/firmwarecompatibility.h"
 
 class AuthenticatorTest : public QObject
 {
@@ -35,6 +38,80 @@ private slots:
         CustomSettings::setLoginToken("none");
         CustomSettings::setTokenValidity(QDateTime());
         CustomSettings::saveSettings();
+    }
+
+    void requestVersions()
+    {
+        cache(Tier::Demo);
+        Authenticator auth;
+        auto *manager = network(auth);
+        auth.setConnectedDevice("Nucleo-G474RE", "board-1", 1, "1.2.3", "7");
+        QVERIFY(auth.tokenRefresh("Nucleo-G474RE", "board-1"));
+
+        const QUrlQuery query(QString::fromUtf8(manager->posts.last()));
+        QCOMPARE(query.queryItemValue("app_version"), FirmwareCompatibility::applicationVersionText());
+#ifdef Q_OS_WIN
+        QCOMPARE(query.queryItemValue("app_platform"), QString("windows"));
+#elif defined(Q_OS_MACOS)
+        QCOMPARE(query.queryItemValue("app_platform"), QString("macos"));
+#elif defined(Q_OS_LINUX)
+        QCOMPARE(query.queryItemValue("app_platform"), QString("linux"));
+#endif
+        QCOMPARE(query.queryItemValue("fw_version"), QString("1.2.3"));
+        QCOMPARE(query.queryItemValue("protocol"), QString("7"));
+        const QString userAgent = QString("sniffy/1.0 (%1; %2; %3; %4)")
+            .arg(QSysInfo::machineHostName(), QSysInfo::productType(),
+                 QSysInfo::productVersion(), QSysInfo::currentCpuArchitecture());
+        QCOMPARE(manager->replies.last()->request().header(QNetworkRequest::UserAgentHeader).toString(), userAgent);
+        manager->replies.last()->complete(authTestGrant("DE"));
+
+        QVERIFY(auth.tokenRefresh("Other board", "board-2"));
+        const QUrlQuery otherBoard(QString::fromUtf8(manager->posts.last()));
+        QVERIFY(!otherBoard.hasQueryItem("fw_version"));
+        QVERIFY(!otherBoard.hasQueryItem("protocol"));
+
+        auth.setConnectedDevice({}, {}, 2);
+        QVERIFY(auth.tokenRefresh());
+        const QUrlQuery disconnected(QString::fromUtf8(manager->posts.last()));
+        QVERIFY(!disconnected.hasQueryItem("MCU_ID"));
+        QVERIFY(!disconnected.hasQueryItem("fw_version"));
+        QVERIFY(!disconnected.hasQueryItem("protocol"));
+        QCOMPARE(manager->replies.last()->request().header(QNetworkRequest::UserAgentHeader).toString(), userAgent);
+
+        auth.setConnectedDevice("Legacy board", "board-3", 3);
+        QVERIFY(auth.tokenRefresh("Legacy board", "board-3"));
+        const QUrlQuery legacyBoard(QString::fromUtf8(manager->posts.last()));
+        QVERIFY(!legacyBoard.hasQueryItem("fw_version"));
+        QVERIFY(!legacyBoard.hasQueryItem("protocol"));
+    }
+
+    void metadataUpdateKeepsRequestContext()
+    {
+        cache(Tier::Demo);
+        Authenticator auth;
+        auto *manager = network(auth);
+        auth.setConnectedDevice("board", "A", 1, "1.2.3", "7");
+        QVERIFY(auth.tokenRefresh("board", "A"));
+        const auto reply = manager->replies.last();
+        auth.setConnectedDevice("board", "A", 1, "1.2.4", "8");
+        QCOMPARE(auth.currentReply.data(), reply.data());
+        QVERIFY(!reply->isFinished());
+        reply->complete(authTestGrant("FU"));
+
+        QVERIFY(auth.tokenRefresh("board", "A"));
+        const QUrlQuery updated(QString::fromUtf8(manager->posts.last()));
+        QCOMPARE(updated.queryItemValue("fw_version"), QString("1.2.4"));
+        QCOMPARE(updated.queryItemValue("protocol"), QString("8"));
+        const auto obsolete = manager->replies.last();
+        auth.setConnectedDevice("board", "A", 2);
+        QVERIFY(auth.tokenRefresh("board", "A"));
+        QCOMPARE(auth.currentRequest.generation, quint64(2));
+        const QUrlQuery reconnected(QString::fromUtf8(manager->posts.last()));
+        QVERIFY(!reconnected.hasQueryItem("fw_version"));
+        QVERIFY(!reconnected.hasQueryItem("protocol"));
+        obsolete->complete(authTestGrant("EX"));
+        QCOMPARE(CustomSettings::getTokenTier(), Tier::Full);
+        QVERIFY(auth.currentReply);
     }
 
     void responseTier_data()

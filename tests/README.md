@@ -23,17 +23,23 @@ cannot replace a test on real hardware.
 
 ```powershell
 cmake -S sniffy -B build-tests -DSNIFFY_BUILD_AUTH_TESTS=ON
-cmake --build build-tests --target authenticator_tests
-ctest --test-dir build-tests --output-on-failure -R authenticator_tests
+cmake --build build-tests --target authenticator_tests devicemediator_tests
+ctest --test-dir build-tests --output-on-failure -R "^(authenticator|devicemediator)_tests$"
 ```
 
 Use the application's Qt/toolchain settings and put Qt and compiler-runtime DLL
-directories on `PATH` on Windows. The tests inject completed network replies;
-they never contact the website or change saved settings. They check that both
-demo-to-paid and paid-to-demo token refreshes request a new device handshake,
-unchanged access does not cause reconnect loops, and manual login and legacy
-responses retain their behavior. The firmware remains responsible for module
+directories on `PATH` on Windows. The tests inject network replies, use temporary
+settings and run the device handshake offscreen with a simulated transport; they
+never contact the website or change the user's saved settings. They check renewal
+before the first token, late grants, tier changes, stale connection replies, queued
+manual login and reconnect handling. The firmware remains responsible for module
 authorization; a valid login alone is not a paid license.
+The request tests also inspect optional app/platform and connected-board FW/protocol
+fields, verify board metadata is cleared on disconnect or board replacement, and keep
+the existing User-Agent byte-for-byte unchanged. These diagnostic POST fields work with
+older servers and do not change firmware compatibility or the token format.
+Metadata-only updates preserve in-flight request contexts, and the initial board
+renewal includes versions from the parsed specification.
 
 ## Oscilloscope
 

@@ -677,7 +677,9 @@ void DeviceMediator::onDeviceSpecificationReady()
                 failDeviceOpen(tr("Device did not provide its MCU ID. Please reconnect the device."));
                 return;
             }
-            authenticator->setConnectedDevice(device->getName(), device->getMcuId(), connectionGeneration);
+            authenticator->setConnectedDevice(device->getName(), device->getMcuId(), connectionGeneration,
+                                              spec ? spec->FW_Version : QString(),
+                                              spec ? spec->Protocol_Version_Text : QString());
             chooseFirstToken();
         }
     }

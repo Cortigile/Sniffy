@@ -27,7 +27,8 @@ public slots:
     bool tokenRefresh(const QString &deviceName = QString(), const QString &mcuId = QString());
     
     // Set the currently connected device info to be used in all requests
-    void setConnectedDevice(const QString &name, const QString &id, quint64 generation = 0);
+    void setConnectedDevice(const QString &name, const QString &id, quint64 generation = 0,
+                            const QString &fwVersion = QString(), const QString &protocolVersion = QString());
 
     // Get the persistent session ID
     QString getSessionId() const { return currentSessionId; }
@@ -89,6 +90,8 @@ private:
     quint64 connectionGeneration = 0;
     RequestContext currentRequest;
     std::optional<RequestContext> pendingRefresh;
+    QString currentFwVersion;
+    QString currentProtocolVersion;
 };
 
 #endif // AUTHENTICATOR_H

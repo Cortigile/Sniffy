@@ -1,6 +1,7 @@
 #include <QtTest>
 #include <QStackedWidget>
 #include <QTemporaryDir>
+#include <QUrlQuery>
 #include <memory>
 
 #include "app/devicemediator.h"
@@ -155,6 +156,9 @@ private slots:
         QVERIFY(!mediator->remainingModulesWired);
         QCOMPARE(network->posts.size(), 2);
         QVERIFY(network->posts.last().contains("MCU_ID=" + transport->uid.toHex().toUpper()));
+        const QUrlQuery boardRequest(QString::fromUtf8(network->posts.last()));
+        QCOMPARE(boardRequest.queryItemValue("fw_version"), QString("v1.0.0"));
+        QCOMPARE(boardRequest.queryItemValue("protocol"), QString::fromLatin1(transport->protocol));
         network->replies.last()->complete(authTestGrant(tier));
         QCOMPARE(transport->tokens(), QList<QByteArray>{QByteArray(192, char(0xaa))});
         QVERIFY(!mediator->remainingModulesWired);
