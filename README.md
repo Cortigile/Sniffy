@@ -21,7 +21,7 @@ Jump to official project website [sniffylab.com](https://sniffylab.com) for regi
 - **Module Support**: Configurable modules for Oscilloscope, Signal Generator, PWM, and more.
 - **Frequency Analysis**: Two-input gain/phase sweeps with linear/logarithmic frequency and Vpp spacing, Bode plots, and CSV export on compatible hardware/firmware.
 - **Cross-Platform**: Builds for Windows, Linux, and macOS (Apple Silicon).
-- **Hardware Integration**: Full operational firmware for STM32 Nucleo boards available via commercial licensing (runs in restricted Demo mode by default).
+- **Hardware Integration**: Full operational firmware for STM32 Nucleo boards available via commercial licensing (runs in restricted Demo mode by default). A free demo firmware (oscilloscope and signal generator with fixed limits) can be flashed without an account from Settings → Firmware, and the web app offers "Continue in demo" when sign-in is not possible.
 
 ## Installation
 

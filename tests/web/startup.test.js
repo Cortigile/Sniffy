@@ -12,9 +12,9 @@ const script = html.match(/<script id="sniffy-startup">([\s\S]*?)<\/script>/)[1]
 function setup(qtLoad = async () => {}) {
     const elements = new Map();
     const intervals = new Map();
-    for (const id of ['loading', 'screen', 'status', 'progress', 'heading', 'actions', 'login', 'motto']) {
+    for (const id of ['loading', 'screen', 'status', 'progress', 'heading', 'actions', 'login', 'demo', 'hint', 'motto']) {
         elements.set('#' + id, {
-            hidden: ['actions', 'login'].includes(id),
+            hidden: ['actions', 'login', 'demo'].includes(id),
             inert: id === 'screen',
             style: { visibility: id === 'screen' ? 'hidden' : 'visible' },
             attributes: {},
@@ -97,6 +97,51 @@ test('authentication failure keeps GUI blocked, shows safe text and preserves be
     assert.equal(element('status').textContent, '<expired> & try again');
     assert.equal(new URL(element('login').href, 'https://sniffylab.com').searchParams.get('redirect_to'),
         'https://sniffylab.com/app/beta/');
+});
+
+test('failed sign-in offers demo mode and demo reveals the workspace through C++ only', async () => {
+    const { context, element, startup } = setup(async config => { await config.qt.module; });
+    let bridgeCalls = 0;
+    startup.continueInDemo = () => { bridgeCalls++; startup.demoStarted(); };
+    await context.startSniffy();
+    assert.equal(element('demo').hidden, true, 'no demo button before a failure');
+    startup.authenticationFailed('Not logged in.');
+    assert.equal(element('demo').hidden, false);
+    assert.match(element('hint').textContent, /Demo mode/);
+    assert.equal(element('screen').inert, true);
+
+    context.continueInDemo();
+    assert.equal(bridgeCalls, 1);
+    assert.equal(element('demo').disabled, true, 'a second click cannot start demo twice');
+    assert.equal(element('screen').inert, false);
+    assert.equal(element('screen').style.visibility, 'visible');
+    assert.equal(element('loading').hidden, true);
+
+    startup.authenticationFailed('Later renewal failure');
+    assert.equal(element('loading').hidden, true, 'a later sign-in failure does not close demo mode');
+});
+
+test('demo is not offered without the C++ bridge or for non-login errors', async () => {
+    const { context, element, startup } = setup(async config => { await config.qt.module; });
+    startup.authenticationFailed('Not logged in.');
+    assert.equal(element('demo').hidden, true, 'bridge not registered yet');
+    assert.equal(element('hint').textContent, 'Your workspace opens after secure sign-in.');
+    context.continueInDemo();
+    await context.startSniffy();
+    assert.equal(element('screen').inert, true, 'the click without a bridge does nothing');
+
+    for (const failure of ['http', 'exit']) {
+        let exit;
+        const run = setup(async config => { await config.qt.module; exit = config.qt.onExit; });
+        run.startup.continueInDemo = () => run.startup.demoStarted();
+        if (failure === 'http') run.context.fetch = async () => new Response('', { status: 503 });
+        await run.context.startSniffy();
+        if (failure === 'exit') exit({ crashed: true, text: 'Runtime failure' });
+        assert.equal(run.element('demo').hidden, true);
+        run.context.continueInDemo();
+        run.startup.demoStarted();
+        assert.equal(run.element('screen').inert, true, `${failure} error stays blocked`);
+    }
 });
 
 test('download, compilation and script errors never reveal the GUI', async () => {

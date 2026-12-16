@@ -31,6 +31,8 @@ public:
     void ShowDeviceModule();
     bool getIsConnected() const;
     bool getIsDemoMode() const;
+    // True when the connected board runs the unlicensed demo firmware (reported through SYST:CONF).
+    bool getIsDemoFirmware() const;
     QString getDeviceName();
     QString getMcuId();
 
@@ -64,6 +66,7 @@ private:
     void onAuthenticationFailed(const QString &code, const QString &message);
     void applyPendingGrant();
     void failDeviceOpen(const QString &message);
+    void openDemoFirmware();
 
     QList<DeviceDescriptor> deviceList;
     QList<QSharedPointer<AbstractModule>> modules;
@@ -74,6 +77,7 @@ private:
 
     bool isConnected = false;
     bool isDemoMode = false;
+    bool isDemoFirmware = false;
     int currentDeviceIndex = -1;
 
     // Manager handling legacy resources + GPIO masks aggregation and conflicts

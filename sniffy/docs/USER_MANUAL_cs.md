@@ -283,6 +283,19 @@ Pokud firmware vrátí potvrzení v demo režimu, aplikace zobrazí hlášku Run
 - token nebyl přijat,
 - některé funkce mají být omezené nebo neaktivní.
 
+### Demo firmware (bez účtu)
+
+Bezplatné **demo firmware** může nahrát kdokoli bez přihlášení: **Settings → Firmware → Free demo firmware (no login) → Flash Demo**.
+Je to samostatný build obsahující jen osciloskop (1 MSPS, 10k vzorků) a generátor signálu (100 kS/s, 1k vzorků); na Nucleo-F401RE
+je dostupný jen osciloskop. Ostatní moduly odpovídají jako „nepodporováno“, stejně jako na desce, která je neobsahuje.
+
+Aplikace demo firmware pozná automaticky (deska hlásí `FLAV:DEMO`), zobrazí „Demo firmware connected“ a **neodesílá** token,
+neregistruje desku na serveru, nečeká na obnovení tokenu ani znovu neotevírá spojení. Pozdější přihlášení na tom nic nemění;
+pro odemčení všech přístrojů nahrajte licencované firmware (**Install / Flash**) po přihlášení.
+Webová aplikace nabízí totéž: pokud přihlášení na webu selže, zvolte na úvodní obrazovce **Continue in demo**.
+
+Stažení demo firmware se na serveru eviduje jen jako anonymní počítadlo (bez účtu a bez IP adresy).
+
 ### Modul Device
 
 Modul Device je první a klíčový modul. Zobrazuje:
@@ -1290,7 +1303,7 @@ To znamená, že firmware nepotvrdil plný autentizovaný režim. Zkontrolujte l
 
 Zkontrolujte:
 
-- že jste přihlášení,
+- že jste přihlášení (nebo nahrajte bezplatné demo firmware, které přihlášení nevyžaduje),
 - že deska odpovídá očekávanému MCU,
 - že používáte verzi Sniffy kompatibilní s firmware,
 - že jiná aplikace nedrží ST-Link.

@@ -7,6 +7,7 @@
 #include "app/devicemediator.h"
 #include "auth/authenticator.h"
 #include "auth_test_network.h"
+#include "firmware/firmwaremanager.h"
 
 class HandshakeTransport final : public ITransport
 {
@@ -22,6 +23,7 @@ public:
                     spec += "2026-01-01:unused:1.0.0:FreeRTOS:" + protocol + ":unused:";
                     spec += QByteArray::fromHex("00001000") + ':';
                     spec += QByteArray::fromHex("000e1000") + ":PA2:PA3";
+                    if (demoFirmware) spec += ":FLAV:DEMO:";
                     emit newData("SYSTCFG_" + spec);
                 });
             }
@@ -58,6 +60,7 @@ public:
     int opens = 0;
     quint64 closes = 0;
     bool opened = false;
+    bool demoFirmware = false;
 };
 
 class DeviceMediatorTest : public QObject
@@ -89,6 +92,45 @@ class DeviceMediatorTest : public QObject
     {
         mediator->renewalWaitTimer->stop();
         mediator->onRenewalDeadline();
+    }
+
+    // A FirmwareManager that is already mid-flash, talking to a fake network instead of a real ST-Link/server.
+    std::unique_ptr<FirmwareManager> demoFlashRig(AuthTestNetwork **net)
+    {
+        auto manager = std::make_unique<FirmwareManager>(auth);
+        delete manager->m_networkManager;
+        *net = new AuthTestNetwork(manager.get());
+        manager->m_networkManager = *net;
+        connect(*net, &QNetworkAccessManager::finished, manager.get(), &FirmwareManager::onFirmwareDownloadFinished);
+        manager->m_currentOperation = FirmwareManager::OpFlash;
+        manager->m_demoFlash = true;
+        manager->m_flashInProgress = true;
+        return manager;
+    }
+
+    static QJsonObject demoManifest(const QString &flavor = QStringLiteral("demo"))
+    {
+        return {{"target_mcu", "G474RE"}, {"firmware_version", "1.2.3"}, {"release_id", "fw-demo-1"},
+                {"protocol_version", QString::number(FirmwareCompatibility::supportedProtocolVersion())},
+                {"min_desktop_version", "0.0.0"}, {"published_at", "2025-01-01T00:00:00Z"},
+                {"channel", "stable"}, {"binary_name", "G474RE.demo.bin"}, {"flavor", flavor}};
+    }
+
+    static QMap<QByteArray, QByteArray> demoBinaryHeaders(const QByteArray &flavor)
+    {
+        return {{"Content-Disposition", "attachment; filename=\"G474RE.demo.bin\""},
+                {"X-Sniffy-Target-MCU", "G474RE"}, {"X-Sniffy-Firmware-Version", "1.2.3"},
+                {"X-Sniffy-Protocol-Version", QByteArray::number(FirmwareCompatibility::supportedProtocolVersion())},
+                {"X-Sniffy-Min-Desktop-Version", "0.0.0"}, {"X-Sniffy-Release-Id", "fw-demo-1"},
+                {"X-Sniffy-Firmware-Flavor", flavor}};
+    }
+
+    static bool hasStatus(const QSignalSpy &spy, const QString &text, int type)
+    {
+        for (const auto &arguments : spy)
+            if (arguments.at(0).toString().contains(text) && arguments.at(2).toInt() == type)
+                return true;
+        return false;
     }
 
 private slots:
@@ -470,6 +512,141 @@ private slots:
         QVERIFY(transport->tokens().isEmpty());
         QCOMPARE(network->posts.size(), 0);
         QVERIFY(!mediator->remainingModulesWired);
+    }
+
+    void licensedFirmwareIsNotDemoFirmware()
+    {
+        open();
+        QVERIFY(!mediator->getIsDemoFirmware());
+    }
+
+    void demoFirmwareNeverAuthenticates_data()
+    {
+        QTest::addColumn<bool>("loggedIn");
+        QTest::newRow("signed-out") << false;
+        QTest::newRow("full-licence-cached") << true;
+    }
+
+    void demoFirmwareNeverAuthenticates()
+    {
+        QFETCH(bool, loggedIn);
+        transport->demoFirmware = true;
+        cache(Tier::Full);
+        if (!loggedIn) CustomSettings::setUserEmail("");
+        QSignalSpy popups(mediator, &DeviceMediator::popupMessageRequested);
+        open();
+
+        QVERIFY(mediator->getIsDemoFirmware());
+        QVERIFY(mediator->getIsDemoMode());
+        QVERIFY(!mediator->waitingForRenewal);
+        QVERIFY(transport->tokens().isEmpty());
+        QCOMPARE(network->posts.size(), 0); // the board is never enrolled with the server
+        QVERIFY(mediator->remainingModulesWired);
+        QVERIFY(popups.size() >= 1);
+        QCoreApplication::processEvents();
+        QCOMPARE(transport->opens, 1);
+        QCOMPARE(transport->closes, quint64(0));
+    }
+
+    void demoFirmwareIgnoresLaterLogin()
+    {
+        transport->demoFirmware = true;
+        CustomSettings::setUserEmail("");
+        open();
+        auth->checkLogin("user@example.test");
+        QTRY_COMPARE(network->posts.size(), 1);
+        QVERIFY(!network->posts.last().contains("MCU_ID="));
+        network->replies.last()->complete(authTestGrant("FU"));
+        mediator->reopenDeviceAfterLogin();
+        QCoreApplication::processEvents();
+
+        QVERIFY(transport->tokens().isEmpty());
+        QCOMPARE(transport->opens, 1);
+        QCOMPARE(transport->closes, quint64(0));
+        QVERIFY(mediator->getIsDemoFirmware());
+    }
+
+    void demoFlagClearsOnDisconnect()
+    {
+        transport->demoFirmware = true;
+        open();
+        QVERIFY(mediator->getIsDemoFirmware());
+        mediator->close();
+        QVERIFY(!mediator->getIsDemoFirmware());
+        transport->demoFirmware = false;
+        open();
+        QVERIFY(!mediator->getIsDemoFirmware());
+    }
+
+    void demoFlashUsesPublicEndpointWithoutUid()
+    {
+        AuthTestNetwork *net = nullptr;
+        auto manager = demoFlashRig(&net);
+        manager->onDeviceUIDAvailable(QStringLiteral("0123456789ABCDEF01234567"), QStringLiteral("g474re"));
+
+        QCOMPARE(net->replies.size(), 1);
+        const QUrl url = net->replies.at(0)->url();
+        QCOMPARE(url.fileName(), QStringLiteral("sniffy_fw_demo.php"));
+        const QUrlQuery query(url);
+        QCOMPARE(query.queryItemValue("mcu"), QStringLiteral("G474RE"));
+        QCOMPARE(query.queryItemValue("manifest"), QStringLiteral("1"));
+        QVERIFY(!url.toString().contains("0123456789ABCDEF", Qt::CaseInsensitive));
+        QVERIFY(net->posts.constFirst().isEmpty());
+    }
+
+    void demoFlashRejectsLicensedManifest()
+    {
+        AuthTestNetwork *net = nullptr;
+        auto manager = demoFlashRig(&net);
+        QSignalSpy status(manager.get(), &FirmwareManager::statusMessage);
+        manager->onDeviceUIDAvailable(QStringLiteral("0123456789ABCDEF01234567"), QStringLiteral("G474RE"));
+
+        net->replies.at(0)->complete(demoManifest(QStringLiteral("licensed")));
+
+        QTRY_VERIFY(hasStatus(status, QStringLiteral("Demo firmware metadata is invalid"), FirmwareManager::MsgError));
+        QCOMPARE(net->replies.size(), 1);
+    }
+
+    void demoFlashDownloadsAndCachesDemoBinary()
+    {
+        AuthTestNetwork *net = nullptr;
+        auto manager = demoFlashRig(&net);
+        QSignalSpy status(manager.get(), &FirmwareManager::statusMessage);
+        const QString cached = manager->cachedFirmwarePath(QStringLiteral("demo_G474RE"));
+        QFile::remove(cached);
+        manager->onDeviceUIDAvailable(QStringLiteral("0123456789ABCDEF01234567"), QStringLiteral("G474RE"));
+
+        net->replies.at(0)->complete(demoManifest());
+        QTRY_COMPARE(net->replies.size(), 2);
+        QVERIFY(!QUrlQuery(net->replies.at(1)->url()).hasQueryItem("manifest"));
+
+        const QByteArray image("\x00\x01\x02\x03 demo image", 16);
+        net->replies.at(1)->completeRaw(image, demoBinaryHeaders("demo"));
+
+        QTRY_VERIFY(hasStatus(status, QStringLiteral("Flashing demo firmware"), FirmwareManager::MsgInfo));
+        QFile file(cached);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), image);
+        file.close();
+        QFile::remove(cached);
+        QFile::remove(manager->cachedFirmwareMetadataPath(QStringLiteral("demo_G474RE")));
+    }
+
+    void demoFlashRejectsBinaryWithoutDemoFlavorHeader()
+    {
+        AuthTestNetwork *net = nullptr;
+        auto manager = demoFlashRig(&net);
+        QSignalSpy status(manager.get(), &FirmwareManager::statusMessage);
+        const QString cached = manager->cachedFirmwarePath(QStringLiteral("demo_G474RE"));
+        QFile::remove(cached);
+        manager->onDeviceUIDAvailable(QStringLiteral("0123456789ABCDEF01234567"), QStringLiteral("G474RE"));
+        net->replies.at(0)->complete(demoManifest());
+        QTRY_COMPARE(net->replies.size(), 2);
+
+        net->replies.at(1)->completeRaw(QByteArray(16, 'x'), demoBinaryHeaders("licensed"));
+
+        QTRY_VERIFY(hasStatus(status, QStringLiteral("did not return the demo firmware"), FirmwareManager::MsgError));
+        QVERIFY(!QFile::exists(cached));
     }
 
     void devicePanelFirmwareButtonStartsInstall()

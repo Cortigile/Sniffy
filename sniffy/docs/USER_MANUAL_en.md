@@ -283,6 +283,19 @@ If the firmware returns confirmation in demo mode, the application displays a "R
 - the token was not accepted,
 - some functions are meant to be restricted or inactive.
 
+### Demo firmware (no account needed)
+
+Anyone can flash the free **demo firmware** without logging in: **Settings → Firmware → Free demo firmware (no login) → Flash Demo**.
+It is a separate build that contains only the oscilloscope (1 MSPS, 10k samples) and the signal generator (100 kS/s, 1k samples); on the
+Nucleo-F401RE only the oscilloscope is available. All other modules answer as "not supported", like on a board that does not have them.
+
+When the application connects to demo firmware it recognizes it automatically (the board reports `FLAV:DEMO`), shows
+"Demo firmware connected" and does **not** send a token, enroll the board on the server, wait for a renewal or reopen the connection.
+Logging in later does not change this; to unlock all instruments flash the licensed firmware (**Install / Flash**) while logged in.
+The web app offers the same: if the website login fails, choose **Continue in demo** on the start screen.
+
+Downloading demo firmware is recorded on the server only as an anonymous counter (no account, no IP address).
+
 ### Device module
 
 The Device module is the first and key module. It displays:
@@ -1295,7 +1308,7 @@ This means that the firmware did not confirm a full authenticated mode. Check th
 
 Check:
 
-- that you are logged in,
+- that you are logged in (or flash the free demo firmware, which needs no login),
 - that the board matches the expected MCU,
 - that you are using a Sniffy version compatible with the firmware,
 - that another application is not holding the ST-Link.

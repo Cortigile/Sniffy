@@ -864,6 +864,7 @@ void AgentBridge::registerHandlers()
         QJsonObject r;
         r[QStringLiteral("connected")]  = m_mediator->getIsConnected();
         r[QStringLiteral("demo_mode")]  = m_mediator->getIsDemoMode();
+        r[QStringLiteral("demo_firmware")] = m_mediator->getIsDemoFirmware();
         r[QStringLiteral("device")]     = m_mediator->getDeviceName();
         r[QStringLiteral("modules")]    = enumerateModules();
         r[QStringLiteral("bridge")]     = bridgeMetadata();

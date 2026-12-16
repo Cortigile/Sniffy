@@ -41,6 +41,30 @@ Right - area for dock widgets
 #include "gui/toastwidget.h"
 #include "gui/filedialogs.h"
 
+#ifdef Q_OS_WASM
+// Registers the browser's "Continue in demo" button (platform/web/webstartup.js).
+extern "C" void sniffy_startup_init(void (*onContinueInDemo)());
+
+namespace {
+MainWindow *g_browserWindow = nullptr;
+
+void onContinueInDemoClicked()
+{
+    if (g_browserWindow != nullptr) {
+        g_browserWindow->continueInDemo();
+    }
+}
+}
+
+void MainWindow::continueInDemo()
+{
+    qInfo() << "[Login] Continuing in demo mode without a website login";
+    show();
+    showBottomLeftPopup(tr("Demo mode: flash the free demo firmware (Settings > Firmware). "
+                           "Log in on www.sniffylab.com and reload for all instruments."));
+    EM_ASM({ window.sniffyStartup.demoStarted(); });
+}
+#endif
 
 MainWindow::MainWindow(QWidget *parent):
     QMainWindow(parent),
@@ -101,6 +125,8 @@ MainWindow::MainWindow(QWidget *parent):
     });
     // The browser app is only reachable by users logged in on the site: sign in from that session.
     QTimer::singleShot(0, authenticator, [this]() { authenticator->checkLogin(QString()); });
+    g_browserWindow = this;
+    sniffy_startup_init(&onContinueInDemoClicked);
 #endif
 
     // The browser build is always current (served by the host) and cannot talk to local IPC clients.
@@ -505,6 +531,11 @@ void MainWindow::setMenuNarrow(){
 
 MainWindow::~MainWindow()
 {
+#ifdef Q_OS_WASM
+    if (g_browserWindow == this) {
+        g_browserWindow = nullptr;
+    }
+#endif
     delete ui;
 }
 

@@ -289,11 +289,13 @@ if(SNIFFY_PLATFORM_WEB)
     target_link_options(${PROJECT_NAME} PRIVATE
         "--js-library=${CMAKE_CURRENT_SOURCE_DIR}/platform/web/webserial.js"
         "--js-library=${CMAKE_CURRENT_SOURCE_DIR}/platform/web/webusbflasher.js"
+        "--js-library=${CMAKE_CURRENT_SOURCE_DIR}/platform/web/webstartup.js"
         "--pre-js=${CMAKE_CURRENT_SOURCE_DIR}/platform/web/webstlink.js"
     )
     set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/webserial.js"
         "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/webusbflasher.js"
+        "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/webstartup.js"
         "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/webstlink.js")
 else()
 target_link_libraries(${PROJECT_NAME} PRIVATE

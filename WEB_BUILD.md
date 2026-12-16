@@ -83,7 +83,7 @@ One-time setup: emsdk 3.1.70, Qt 6.9.2 `wasm_singlethread` with qtcharts, and de
 spikes\wasm-webusb\build-wasm.ps1 -Serve     # build and serve http://127.0.0.1:8090/sniffy.html
 spikes\wasm-webusb\build-wasm.ps1 -Package   # build the folder to deploy
 node --test tests/web/stlink/stlink.test.js  # flasher tests (also: -DSNIFFY_BUILD_WEBSTLINK_TESTS=ON)
-node --test tests/web/startup.test.js       # loading, progress and authentication gate
+node --test tests/web/startup.test.js       # loading, progress, authentication gate and "Continue in demo"
 ```
 
 Always use `dev_server.py` (what `-Serve` starts): it proxies `/scripts/` to sniffylab.com, which a
@@ -101,7 +101,9 @@ WordPress root = the folder containing `wp-config.php`.
 ```
 
 - HTTPS is required (Web Serial and WebUSB need a secure context).
-- `app/index.php` redirects logged-out visitors to `/login/`; adjust that path if needed.
+- `app/index.php` serves the app shell to everyone. A visitor without a website login can still open the app: the
+  shell shows **Log in** and **Continue in demo**, and demo mode only uses the public `sniffy_fw_demo.php`
+  (no login, no token, no board enrolment).
 - `.htaccess` (Apache/LiteSpeed) sets the `.wasm` MIME type, compression, revalidation and
   `Permissions-Policy: serial=(self), usb=(self)`. On nginx add equivalents.
 - Security plugins must not send a `Permissions-Policy` that blocks `serial`/`usb`; Cloudflare must not

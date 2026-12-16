@@ -47,6 +47,7 @@ private:
 
     // Flasher widgets
     WidgetButtons *buttonsFlash;
+    WidgetButtons *buttonsFlashDemo;
     WidgetButtons *buttonsErase;
     WidgetButtons *buttonsLicenses;
     WidgetButtons *buttonsCheckUpdates;
@@ -73,6 +74,7 @@ private:
     enum class FirmwareUiOperation {
         None,
         Flash,
+        FlashDemo,
         Erase
     };
 
@@ -84,6 +86,8 @@ private slots:
     void restartWarning();
     void sessionButtonClicked(int index, int optionalEmitParam = 0);
     void onFlashButtonClicked(int index, int optionalEmitParam = 0);
+    void onFlashDemoButtonClicked(int index, int optionalEmitParam = 0);
+    void startFirmwareFlash(FirmwareUiOperation operation);
     void onEraseButtonClicked(int index, int optionalEmitParam = 0);
     void showThirdPartyLicenses();
     

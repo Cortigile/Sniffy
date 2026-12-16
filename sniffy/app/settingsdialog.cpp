@@ -245,6 +245,11 @@ SettingsDialog::SettingsDialog(Authenticator *auth, QWidget *parent) : QDialog(p
     buttonsFlash->setText("Install / Flash", 0);
     firmwareLayout->addWidget(buttonsFlash);
 
+    // The demo firmware (Scope + Signal generator, fixed limits) needs no login and carries no licensing.
+    buttonsFlashDemo = new WidgetButtons(firmwarePage, 1, ButtonTypes::NORMAL, "Free demo firmware (no login)");
+    buttonsFlashDemo->setText("Flash Demo", 0);
+    firmwareLayout->addWidget(buttonsFlashDemo);
+
     flashProgressBar = new SimpleHProgressBar(firmwarePage);
     flashProgressBar->setRange(0, 100);
     flashProgressBar->setValue(0);
@@ -315,6 +320,7 @@ SettingsDialog::SettingsDialog(Authenticator *auth, QWidget *parent) : QDialog(p
     m_firmwareManager = new FirmwareManager(auth, this);
 
     connect(buttonsFlash, &WidgetButtons::clicked, this, &SettingsDialog::onFlashButtonClicked);
+    connect(buttonsFlashDemo, &WidgetButtons::clicked, this, &SettingsDialog::onFlashDemoButtonClicked);
 
     connect(m_firmwareManager, &FirmwareManager::progressChanged, this, &SettingsDialog::onFirmwareProgress);
     connect(m_firmwareManager, &FirmwareManager::statusMessage, this, &SettingsDialog::onFirmwareStatusMessage);
@@ -438,7 +444,18 @@ void SettingsDialog::onFlashButtonClicked(int index, int optionalEmitParam)
 {
     Q_UNUSED(index);
     Q_UNUSED(optionalEmitParam);
+    startFirmwareFlash(FirmwareUiOperation::Flash);
+}
 
+void SettingsDialog::onFlashDemoButtonClicked(int index, int optionalEmitParam)
+{
+    Q_UNUSED(index);
+    Q_UNUSED(optionalEmitParam);
+    startFirmwareFlash(FirmwareUiOperation::FlashDemo);
+}
+
+void SettingsDialog::startFirmwareFlash(FirmwareUiOperation operation)
+{
     if (m_lastFirmwareOperation != FirmwareUiOperation::None || m_firmwareManager->isFlashInProgress())
     {
         flashLogWindow->setVisible(true);
@@ -449,7 +466,7 @@ void SettingsDialog::onFlashButtonClicked(int index, int optionalEmitParam)
     flashProgressBar->setVisible(true);
     flashLogWindow->setVisible(true);
     flashLogWindow->clear();
-    m_lastFirmwareOperation = FirmwareUiOperation::Flash;
+    m_lastFirmwareOperation = operation;
 
     m_waitingForFirmwareReady = true;
     onFirmwareOperationStarted();
@@ -482,6 +499,8 @@ void SettingsDialog::onFirmwareOperationReady()
     m_waitingForFirmwareReady = false;
     if (m_lastFirmwareOperation == FirmwareUiOperation::Flash) {
         m_firmwareManager->startUpdateProcess();
+    } else if (m_lastFirmwareOperation == FirmwareUiOperation::FlashDemo) {
+        m_firmwareManager->startDemoUpdateProcess();
     } else if (m_lastFirmwareOperation == FirmwareUiOperation::Erase) {
         m_firmwareManager->startMassErase();
     }
@@ -559,16 +578,19 @@ void SettingsDialog::setUpdateStatusText(const QString &text)
 void SettingsDialog::onFirmwareOperationStarted()
 {
     buttonsFlash->setEnabled(false);
+    buttonsFlashDemo->setEnabled(false);
     buttonsErase->setEnabled(false);
 }
 
 void SettingsDialog::onFirmwareOperationFinished(bool success)
 {
     if (m_lastFirmwareOperation == FirmwareUiOperation::None) return;
-    const bool flashed = m_lastFirmwareOperation == FirmwareUiOperation::Flash;
+    const bool flashed = m_lastFirmwareOperation == FirmwareUiOperation::Flash
+        || m_lastFirmwareOperation == FirmwareUiOperation::FlashDemo;
     m_waitingForFirmwareReady = false;
     m_lastFirmwareOperation = FirmwareUiOperation::None;
     buttonsFlash->setEnabled(true);
+    buttonsFlashDemo->setEnabled(true);
     buttonsErase->setEnabled(true);
     emit firmwareOperationFinished(success, flashed);
 }

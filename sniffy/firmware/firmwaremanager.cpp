@@ -19,6 +19,19 @@ constexpr auto kUidHexProperty = "sniffyUidHex";
 constexpr auto kMcuProperty = "sniffyMcu";
 constexpr auto kManifestRequestKind = "latestManifest";
 constexpr auto kBinaryRequestKind = "firmwareBinary";
+constexpr auto kDemoManifestRequestKind = "demoManifest";
+constexpr auto kDemoBinaryRequestKind = "demoBinary";
+
+// The demo firmware is cached per MCU type (it is not bound to a board), next to the per-UID licensed files.
+QString demoCacheKey(const QString &mcu)
+{
+    return QStringLiteral("demo_") + mcu.toUpper();
+}
+
+QString demoBinaryName(const QString &mcu)
+{
+    return mcu.toUpper() + QStringLiteral(".demo.bin");
+}
 
 QString extractReplyFilename(QNetworkReply *reply)
 {
@@ -144,6 +157,16 @@ FirmwareManager::~FirmwareManager()
 
 void FirmwareManager::startUpdateProcess()
 {
+    startFlash(false);
+}
+
+void FirmwareManager::startDemoUpdateProcess()
+{
+    startFlash(true);
+}
+
+void FirmwareManager::startFlash(bool demo)
+{
     if (m_flashInProgress)
     {
         emit statusMessage("Operation already in progress", Graphics::palette().error, MsgError);
@@ -151,6 +174,7 @@ void FirmwareManager::startUpdateProcess()
     }
 
     m_currentOperation = OpFlash;
+    m_demoFlash = demo;
     m_flashInProgress = true;
     m_pendingManifest = {};
     m_lastReadUidHex.clear();
@@ -172,6 +196,7 @@ void FirmwareManager::startMassErase()
     }
 
     m_currentOperation = OpErase;
+    m_demoFlash = false;
     m_flashInProgress = true;
     m_pendingManifest = {};
     m_lastReadUidHex.clear();
@@ -260,6 +285,12 @@ void FirmwareManager::onDeviceUIDAvailable(const QString &uidHex, const QString 
     m_lastReadMcu = normalizedMcu;
     m_pendingManifest = {};
 
+    if (m_demoFlash)
+    {
+        requestDemoFirmwareManifest(normalizedMcu);
+        return;
+    }
+
     requestLatestFirmwareManifest(uidHexUpper, normalizedMcu);
 }
 
@@ -271,6 +302,16 @@ void FirmwareManager::onDeviceUIDError(const QString &message)
 void FirmwareManager::onFirmwareDownloadFinished(QNetworkReply *reply)
 {
     const QString requestKind = reply->property(kRequestKindProperty).toString();
+    if (requestKind == QLatin1String(kDemoManifestRequestKind))
+    {
+        handleDemoManifestReply(reply);
+        return;
+    }
+    if (requestKind == QLatin1String(kDemoBinaryRequestKind))
+    {
+        handleDemoBinaryReply(reply);
+        return;
+    }
     if (requestKind == QLatin1String(kManifestRequestKind))
     {
         const QString requestedMcu = reply->property(kMcuProperty).toString();
@@ -358,7 +399,7 @@ void FirmwareManager::onFirmwareDownloadFinished(QNetworkReply *reply)
         const QString email = CustomSettings::getUserEmail();
         if (email.isEmpty() || !CustomSettings::hasValidLogin())
         {
-            failOperation("Unknown user or invalid session. Please log in.", MsgLoginRequired);
+            failOperation("Unknown user or invalid session. Please log in, or flash the free demo firmware instead.", MsgLoginRequired);
             return;
         }
 
@@ -648,6 +689,184 @@ void FirmwareManager::requestFirmwareBinary(const QString &uidHex, const QString
     reply->setProperty(kMcuProperty, mcu);
 
     qDebug() << "[FirmwareManager] Downloading firmware from:" << url.toString();
+}
+
+void FirmwareManager::requestDemoFirmwareManifest(const QString &mcu)
+{
+    emit statusMessage("Checking demo firmware...", Graphics::palette().running, MsgInfo);
+
+    QUrl url = ServerEndpoints::script(QStringLiteral("sniffy_fw_demo.php"));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("mcu"), mcu);
+    query.addQueryItem(QStringLiteral("app_version"), FirmwareCompatibility::applicationVersionText());
+    query.addQueryItem(QStringLiteral("protocol"), QString::number(FirmwareCompatibility::supportedProtocolVersion()));
+    query.addQueryItem(QStringLiteral("manifest"), QStringLiteral("1"));
+    url.setQuery(query);
+
+    QNetworkReply *reply = m_networkManager->get(QNetworkRequest(url));
+    reply->setProperty(kRequestKindProperty, QString::fromLatin1(kDemoManifestRequestKind));
+    reply->setProperty(kMcuProperty, mcu);
+}
+
+void FirmwareManager::requestDemoFirmwareBinary(const QString &mcu)
+{
+    emit statusMessage("Downloading demo firmware...", Graphics::palette().running, MsgInfo);
+
+    QUrl url = ServerEndpoints::script(QStringLiteral("sniffy_fw_demo.php"));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("mcu"), mcu);
+    query.addQueryItem(QStringLiteral("app_version"), FirmwareCompatibility::applicationVersionText());
+    query.addQueryItem(QStringLiteral("protocol"), QString::number(FirmwareCompatibility::supportedProtocolVersion()));
+    url.setQuery(query);
+
+    QNetworkReply *reply = m_networkManager->get(QNetworkRequest(url));
+    reply->setProperty(kRequestKindProperty, QString::fromLatin1(kDemoBinaryRequestKind));
+    reply->setProperty(kMcuProperty, mcu);
+}
+
+void FirmwareManager::handleDemoManifestReply(QNetworkReply *reply)
+{
+    const QString mcu = reply->property(kMcuProperty).toString();
+    const QString cacheKey = demoCacheKey(mcu);
+    const QString localBinPath = cachedFirmwarePath(cacheKey);
+    FirmwareCompatibility::ReleaseManifest cachedManifest;
+    const bool hasCompatibleCachedFirmware = QFile::exists(localBinPath)
+        && loadCachedFirmwareManifest(cacheKey, &cachedManifest)
+        && cachedManifest.targetMcu.compare(mcu, Qt::CaseInsensitive) == 0
+        && cachedManifest.binaryName == demoBinaryName(mcu)
+        && isManifestCompatible(cachedManifest, nullptr);
+
+    if (reply->error() != QNetworkReply::NoError)
+    {
+        const QByteArray errorBody = reply->readAll();
+        const QString jsonError = extractJsonErrorMessage(errorBody);
+        const QString errorText = !jsonError.isEmpty() ? jsonError : reply->errorString();
+        reply->deleteLater();
+
+        if (hasCompatibleCachedFirmware)
+        {
+            emit statusMessage("Failed to read demo firmware metadata. Flashing local demo firmware...",
+                               Graphics::palette().running, MsgInfo);
+            QMetaObject::invokeMethod(m_flasher, "flashFirmware", Q_ARG(QString, localBinPath));
+            return;
+        }
+
+        failOperation(QStringLiteral("Failed to read demo firmware metadata: %1").arg(errorText));
+        return;
+    }
+
+    const QJsonDocument document = QJsonDocument::fromJson(reply->readAll());
+    reply->deleteLater();
+    if (!document.isObject())
+    {
+        failOperation("Demo firmware metadata is invalid.");
+        return;
+    }
+
+    const QJsonObject object = document.object();
+    const FirmwareCompatibility::ReleaseManifest manifest = FirmwareCompatibility::releaseManifestFromJson(object);
+    if (!manifest.isValid
+        || object.value(QStringLiteral("flavor")).toString() != QLatin1String("demo")
+        || manifest.binaryName != demoBinaryName(mcu)
+        || manifest.targetMcu.compare(mcu, Qt::CaseInsensitive) != 0)
+    {
+        failOperation("Demo firmware metadata is invalid or does not match the connected MCU.");
+        return;
+    }
+
+    QString manifestError;
+    if (!isManifestCompatible(manifest, &manifestError))
+    {
+        failOperation(manifestError);
+        return;
+    }
+
+    m_pendingManifest = manifest;
+
+    if (hasCompatibleCachedFirmware
+        && cachedManifest.firmwareVersion == manifest.firmwareVersion
+        && cachedManifest.releaseId == manifest.releaseId
+        && cachedManifest.protocolVersionText == manifest.protocolVersionText
+        && cachedManifest.minDesktopVersion == manifest.minDesktopVersion)
+    {
+        emit statusMessage("Latest demo firmware already cached. Flashing...", Graphics::palette().running, MsgInfo);
+        QMetaObject::invokeMethod(m_flasher, "flashFirmware", Q_ARG(QString, localBinPath));
+        return;
+    }
+
+    requestDemoFirmwareBinary(mcu);
+}
+
+void FirmwareManager::handleDemoBinaryReply(QNetworkReply *reply)
+{
+    const QString mcu = reply->property(kMcuProperty).toString();
+    if (reply->error() != QNetworkReply::NoError)
+    {
+        const QString jsonError = extractJsonErrorMessage(reply->readAll());
+        const QString errorText = !jsonError.isEmpty() ? jsonError : reply->errorString();
+        reply->deleteLater();
+        failOperation(QStringLiteral("Download error: %1").arg(errorText));
+        return;
+    }
+
+    const QString filename = extractReplyFilename(reply);
+    if (filename.compare(demoBinaryName(mcu), Qt::CaseInsensitive) != 0)
+    {
+        const QString serverError = extractJsonErrorMessage(reply->peek(reply->bytesAvailable()));
+        reply->deleteLater();
+        failOperation(serverError.isEmpty()
+                          ? QStringLiteral("Error: Downloaded file (%1) is not the demo firmware for this MCU.").arg(filename)
+                          : "Server reply: " + serverError);
+        return;
+    }
+
+    QString headerError;
+    if (!validateFirmwareReplyHeaders(reply, mcu, &headerError))
+    {
+        reply->deleteLater();
+        failOperation(headerError);
+        return;
+    }
+    if (QString::fromUtf8(reply->rawHeader("X-Sniffy-Firmware-Flavor")).trimmed() != QLatin1String("demo"))
+    {
+        reply->deleteLater();
+        failOperation("Error: The server did not return the demo firmware.");
+        return;
+    }
+
+    const QByteArray data = reply->readAll();
+    reply->deleteLater();
+    if (data.isEmpty())
+    {
+        failOperation("Error: Empty response from server.");
+        return;
+    }
+
+    QDir dir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation));
+    if (!dir.exists() && !dir.mkpath(dir.path()))
+    {
+        failOperation("Error: Could not create firmware cache directory.");
+        return;
+    }
+
+    const QString cacheKey = demoCacheKey(mcu);
+    const QString filePath = cachedFirmwarePath(cacheKey);
+    QFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    {
+        failOperation("Error: Could not save firmware file: " + filename);
+        return;
+    }
+    file.write(data);
+    file.close();
+
+    if (!saveCachedFirmwareManifest(cacheKey, m_pendingManifest))
+    {
+        emit logMessage(QStringLiteral("Failed to write firmware metadata sidecar for %1.").arg(filename));
+    }
+
+    emit statusMessage("Download complete. Flashing demo firmware...", Graphics::palette().textAll, MsgInfo);
+    QMetaObject::invokeMethod(m_flasher, "flashFirmware", Q_ARG(QString, filePath));
 }
 
 void FirmwareManager::failOperation(const QString &msg, int msgType)

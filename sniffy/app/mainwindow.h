@@ -37,6 +37,10 @@ public:
     MainWindow(QWidget *parent = nullptr);
     ~MainWindow();
     void closeEvent (QCloseEvent *event);
+#ifdef Q_OS_WASM
+    // Browser build, login failed: open the workspace without a login (demo firmware only).
+    void continueInDemo();
+#endif
 
 private:    
     Ui::MainWindow *ui;

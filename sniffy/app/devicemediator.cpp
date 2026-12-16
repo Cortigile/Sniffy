@@ -163,6 +163,7 @@ void DeviceMediator::onConnectionOpened(bool success)
     tokenAckTimer->stop();
     isConnected = success;
     isDemoMode = true;
+    isDemoFirmware = false;
     authenticator->setDemoMode(true);
     if (!isConnected)
     {
@@ -229,7 +230,8 @@ void DeviceMediator::reopenDeviceAfterLogin()
     // Only reopen if a device was actually connected before this login attempt.
     // Otherwise there's nothing to reconnect - trying to open a stale/absent
     // device just spams "wait for serport to be opened" and fails.
-    if (!isConnected || currentDeviceIndex < 0 || deviceList.isEmpty()) return;
+    // Demo firmware has no token to apply, so a login change never needs a reconnect.
+    if (!isConnected || isDemoFirmware || currentDeviceIndex < 0 || deviceList.isEmpty()) return;
 
     const QString account = CustomSettings::getUserEmail();
     const QString mcu = device->getMcuId();
@@ -317,6 +319,7 @@ quint64 DeviceMediator::shutdownConnection(bool restartScanner)
     renewalWaitTimer->stop();
     waitingForRenewal = false;
     firstTokenChosen = false;
+    isDemoFirmware = false;
     pendingGrantApplication = false;
     grantReopenAccount.clear();
     grantReopenMcu.clear();
@@ -605,6 +608,11 @@ bool DeviceMediator::getIsDemoMode() const
     return isDemoMode;
 }
 
+bool DeviceMediator::getIsDemoFirmware() const
+{
+    return isDemoFirmware;
+}
+
 QString DeviceMediator::getDeviceName()
 {
     return device->getName();
@@ -670,7 +678,9 @@ void DeviceMediator::onDeviceSpecificationReady()
     }
 
     if (spec == nullptr || spec->IsProtocolCompatible) {
-        if (completingAuthRecovery) {
+        if (spec != nullptr && spec->isDemoFirmware) {
+            openDemoFirmware();
+        } else if (completingAuthRecovery) {
             finalizeDeviceOpen(pendingDeviceIndex, pendingDevName);
         } else {
             if (device->getMcuId().isEmpty()) {
@@ -683,6 +693,19 @@ void DeviceMediator::onDeviceSpecificationReady()
             chooseFirstToken();
         }
     }
+}
+
+void DeviceMediator::openDemoFirmware()
+{
+    // The demo firmware has no licensing code, so there is nothing to authenticate. The board is not
+    // announced to the authenticator: no token request, no enrollment on the server, no renewal and
+    // no transport reopen after a token arrives (firstTokenChosen stays false).
+    isDemoFirmware = true;
+    isDemoMode = true;
+    authenticator->setDemoMode(true);
+    qDebug() << "[Auth] Demo firmware detected, skipping token authentication";
+    emit popupMessageRequested(tr("Demo firmware connected. Log in and flash the licensed firmware to unlock all instruments."));
+    finalizeDeviceOpen(pendingDeviceIndex, pendingDevName);
 }
 
 void DeviceMediator::refreshDeviceToken()

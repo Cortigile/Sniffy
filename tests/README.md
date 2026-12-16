@@ -40,6 +40,15 @@ the existing User-Agent byte-for-byte unchanged. These diagnostic POST fields wo
 older servers and do not change firmware compatibility or the token format.
 Metadata-only updates preserve in-flight request contexts, and the initial board
 renewal includes versions from the parsed specification.
+Demo firmware (a board reporting `FLAV:DEMO` in its specification) is checked to skip the token,
+the server enrollment and every reopen, with or without a cached login, and to be forgotten on disconnect.
+The demo flash path of `FirmwareManager` (public `sniffy_fw_demo.php`, no UID in the request, a manifest
+without `flavor: "demo"` rejected, a binary without `X-Sniffy-Firmware-Flavor: demo` rejected and never cached)
+runs against a fake network in the same test.
+
+The browser start screen is covered without a browser: `node --test tests/web/startup.test.js`
+includes the "Continue in demo" button (offered only after a failed sign-in and only once C++ has
+registered its handler).
 
 ## Oscilloscope
 
