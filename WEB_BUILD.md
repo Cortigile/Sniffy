@@ -147,6 +147,9 @@ atomic, so a visitor loading the app during an upload can briefly get a mismatch
 
 - **Chromium only** (Web Serial/WebUSB); no Firefox or Safari.
 - `sniffy.wasm` is ~20 MB uncompressed. Single-thread build, so no COOP/COEP headers are needed.
+- **No worker threads**: there `QThread::start()` never calls `run()`. The measurement, math and FFT
+  calculators (`MeasCalculations`, `MathCalculations`, `FFTengine`) therefore run one coalesced pass on
+  the GUI thread from the event loop (`#if !QT_CONFIG(thread)`). New `QThread` code needs the same fallback.
 - **No nested event loops**: `exec()`, static `QMessageBox`/`QFileDialog` abort the app. Done: error
   boxes, restart notice, licenses, session restore (auto). **Missing:** browser file import/export
   (sessions, arbitrary-waveform/pattern CSV import, datalog and frequency-analysis CSV export) and the
@@ -170,6 +173,7 @@ atomic, so a visitor loading the app during an upload can briefly get a mismatch
 | Scope draws correctly and speed is fine on a real board (user test) | Download-and-flash through the UI with a real login |
 | Node tests of the flasher against simulated ST-Link and flash controllers (all 7 boards), including F303/V2-1 detach | PHP changes against WordPress (only `php -l` checked) |
 | Mass Erase and Install/Flash start through the UI with the mock ST-Link | Linux, macOS, ST-Link V2-1 |
+| Measurement/math/FFT calculators emit results in headless Chrome (synthetic data) | Voltmeter and scope measurements in the browser on a real board |
 
 ## Next steps
 

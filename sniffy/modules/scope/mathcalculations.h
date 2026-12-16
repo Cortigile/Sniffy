@@ -39,6 +39,9 @@ private:
     QWaitCondition condition;
     bool restart;
     bool abort;
+#if !QT_CONFIG(thread)
+    bool runQueued = false;
+#endif
 
 };
 

@@ -1,5 +1,7 @@
 #include "fftengine.h"
 
+#include <QTimer>
+
 FFTengine::FFTengine(QObject *parent) : QThread(parent)
 {
     restart = false;
@@ -28,12 +30,24 @@ void FFTengine::calculate(QVector<QPointF> data, FFTWindow window, FFTType type,
     this->removeDC = removeDC;
     this->samplingFreq = samplingFreq;
 
+#if QT_CONFIG(thread)
     if (!isRunning()) {
         start(NormalPriority);
     } else {
         restart = true;
         condition.wakeOne();
     }
+#else
+    // Without thread support (single-threaded WebAssembly) QThread::start() never calls run().
+    // Compute one pass on the GUI thread from the event loop, coalescing repeated requests.
+    if (!runQueued) {
+        runQueued = true;
+        QTimer::singleShot(0, this, [this] {
+            runQueued = false;
+            run();
+        });
+    }
+#endif
 }
 
 QVector<QPointF> FFTengine::getProcessedData()
@@ -83,6 +97,9 @@ void FFTengine::run()
         outputSpectrum = tmpOutput;
         emit fftCalculated();
         // }
+#if !QT_CONFIG(thread)
+        return;
+#endif
         {
             QMutexLocker locker(&mutex);
             if (!restart)

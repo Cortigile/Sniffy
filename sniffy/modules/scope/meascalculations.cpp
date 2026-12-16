@@ -1,5 +1,7 @@
 #include "meascalculations.h"
 
+#include <QTimer>
+
 MeasCalculations::MeasCalculations(QObject *parent): QThread(parent)
 {
     restart = false;
@@ -21,12 +23,24 @@ void MeasCalculations::calculate(QVector<QVector<QPointF>> scopeData, QList<Meas
         data = scopeData;
         meas = scopeMeas;
         this->samplingFreq = samplingFreq;
+#if QT_CONFIG(thread)
         if (!isRunning()) {
             start(LowPriority);
         } else {
             restart = true;
             condition.wakeOne();
         }
+#else
+        // Without thread support (single-threaded WebAssembly) QThread::start() never calls run().
+        // Compute one pass on the GUI thread from the event loop, coalescing repeated requests.
+        if (!runQueued) {
+            runQueued = true;
+            QTimer::singleShot(0, this, [this] {
+                runQueued = false;
+                run();
+            });
+        }
+#endif
     }
 }
 
@@ -192,6 +206,9 @@ void MeasCalculations::run()
             return;
         if (!restart)
             emit measCalculated(meas);
+#if !QT_CONFIG(thread)
+        return;
+#endif
         mutex.lock();
         if (!restart)
             condition.wait(&mutex);

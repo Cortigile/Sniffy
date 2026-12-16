@@ -51,6 +51,9 @@ private:
     QWaitCondition condition;
     bool restart;
     bool abort;
+#if !QT_CONFIG(thread)
+    bool runQueued = false;
+#endif
 
     void calculateTime(const QVector<QPointF> &data, qint32 channel, qint32 sampling);
     void calculateVolt(const QVector<QPointF> &data, qint32 channel);

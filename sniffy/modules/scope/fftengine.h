@@ -36,6 +36,9 @@ private:
     QWaitCondition condition;
     bool restart;
     bool abort;
+#if !QT_CONFIG(thread)
+    bool runQueued = false;
+#endif
 
     // Pre-sized reusable window buffers (grown on demand). Avoids reallocations inside loop.
 

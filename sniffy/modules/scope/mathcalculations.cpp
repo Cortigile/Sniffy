@@ -1,5 +1,7 @@
 #include "mathcalculations.h"
 
+#include <QTimer>
+
 MathCalculations::MathCalculations(QObject *parent) : QThread(parent)
 {
     restart = false;
@@ -22,12 +24,24 @@ void MathCalculations::calculate(QVector<QVector<QPointF> > scopeData, qint32 sa
     data = scopeData;
     this->expression = expression;
     this->samplingFreq = samplingFreq;
+#if QT_CONFIG(thread)
     if (!isRunning()) {
         start(NormalPriority);
     } else {
         restart = true;
         condition.wakeOne();
     }
+#else
+    // Without thread support (single-threaded WebAssembly) QThread::start() never calls run().
+    // Compute one pass on the GUI thread from the event loop, coalescing repeated requests.
+    if (!runQueued) {
+        runQueued = true;
+        QTimer::singleShot(0, this, [this] {
+            runQueued = false;
+            run();
+        });
+    }
+#endif
 }
 
 QVector<QPointF> MathCalculations::getCalculatedMathTrace()
@@ -60,6 +74,9 @@ void MathCalculations::run()
             outputData = tmpTrace;
             emit mathCalculated(errorPosition);
         }
+#if !QT_CONFIG(thread)
+        return;
+#endif
         mutex.lock();
         if (!restart)
             condition.wait(&mutex);
