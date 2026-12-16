@@ -78,7 +78,7 @@ Záměrně proto nerozebírá úplné základy, například obecnou teorii reži
 - Windows nebo Linux,
 - nainstalovanou aplikaci Sniffy,
 - na Windows ST-Link ovladač, pokud ještě není v systému,
-- pro firmware a licencované workflow také internetové připojení a uživatelský účet na sniffy.cz.
+- připojení k internetu pro stažení firmwaru a účet na sniffylab.com pro licencovaný firmware.
 
 ### Ovladače a oprávnění
 
@@ -283,6 +283,21 @@ Pokud firmware vrátí potvrzení v demo režimu, aplikace zobrazí hlášku Run
 - token nebyl přijat,
 - některé funkce mají být omezené nebo neaktivní.
 
+### Demo firmware (bez účtu)
+
+Bezplatné **demo firmware** může nahrát kdokoli bez přihlášení: **Settings → Firmware → Free demo firmware (no login) → Flash Demo**.
+Je to samostatný build obsahující jen osciloskop (1 MSPS, 10k vzorků) a generátor signálu (100 kS/s, 1k vzorků); na Nucleo-F401RE
+je dostupný jen osciloskop. Ostatní moduly odpovídají jako „nepodporováno“, stejně jako na desce, která je neobsahuje.
+
+Aplikace demo firmware pozná automaticky (deska hlásí `FLAV:DEMO`), zobrazí „Demo firmware connected“ a **neodesílá** token,
+neregistruje desku na serveru, nečeká na obnovení tokenu ani znovu neotevírá spojení.
+Po dobu připojení desky se v **Device → System Info** pod verzí FW zobrazuje **Demo firmware**.
+Pozdější přihlášení na tom nic nemění;
+pro odemčení všech přístrojů nahrajte licencované firmware (**Install / Flash**) po přihlášení.
+Webová aplikace nabízí totéž: pokud přihlášení na webu selže, zvolte na úvodní obrazovce **Continue in demo**.
+
+Stažení demo firmware se na serveru eviduje jen jako anonymní počítadlo (bez účtu a bez IP adresy).
+
 ### Modul Device
 
 Modul Device je první a klíčový modul. Zobrazuje:
@@ -292,7 +307,7 @@ Modul Device je první a klíčový modul. Zobrazuje:
 - informace o zařízení, firmware a protokolu,
 - mapování pinů pro aktivní moduly,
 - grafiku desky a její pinout,
-- tlačítko **Find device and flash / update firmware** ve spodní části panelu, které otevře Settings → Firmware a spustí Install / Flash (viz kapitola 8, Aktualizace firmware).
+- tlačítko ve spodní části panelu, které otevře **Settings → Firmware** a spustí instalaci podle stavu přihlášení (viz kapitola 8).
 
 ### Přepínání obrázku desky a pinoutu
 
@@ -350,7 +365,7 @@ Přihlášení řeší samostatný login dialog a serverová autentizace na snif
 
 - token je vydaný na 1 týden,
 - aplikace ukládá jeho platnost lokálně,
-- při vypršení platnosti nebo při neplatném session bude firmware update nebo jiná chráněná akce požadovat nové přihlášení.
+- po vypršení platnosti je pro nahrání licencovaného firmwaru nutné nové přihlášení. **Flash Demo** zůstává dostupné.
 
 Výpadek sítě neprodlužuje uloženou platnost a placené tokeny s prošlou platností se do desky
 neodesílají. Přihlášení bez desky ke stejnému účtu nenahradí ani neprodlouží dosud platný placený
@@ -360,7 +375,7 @@ ověřuje firmware.
 
 ### Kdy je login důležitý
 
-- při stahování kompatibilního firmware ze serveru,
+- při stahování licencovaného firmwaru ze serveru,
 - při obnovování session navázaných na licencované zařízení,
 - při handshaku mezi aplikací a firmware, pokud zařízení vyžaduje ověření.
 
@@ -419,7 +434,8 @@ Po změně tématu může aplikace upozornit, že je vhodný restart, aby se nov
 
 Sekce Firmware obsahuje:
 
-- tlačítko Install / Flash,
+- tlačítko **Install / Flash** pro licencovaný firmware (bez přihlášení je neaktivní),
+- tlačítko **Flash Demo** pro demo firmware, dostupné i bez přihlášení,
 - progress bar,
 - log průběhu operace,
 - tlačítko Mass Erase.
@@ -444,14 +460,17 @@ Firmware update je navržený tak, aby byl pro uživatele co nejjednodušší, a
 
 ### Typický postup
 
-1. Přihlaste se.
+1. Pro licencovaný firmware se přihlaste. Pro demo firmware tento krok přeskočte.
 2. Otevřete Settings.
 3. Přejděte na Firmware.
-4. Klikněte na Install / Flash.
+4. Klikněte na **Install / Flash** nebo **Flash Demo**.
 5. Sledujte progress bar a log.
 6. Po dokončení nechte aplikaci zařízení znovu otevřít nebo desku znovu připojte.
 
-Zkratka: tlačítko **Find device and flash / update firmware** ve spodní části panelu Device provede kroky 2–4 jedním kliknutím.
+Tlačítko v panelu Device provede kroky 2–4 jedním kliknutím:
+
+- Po přihlášení **Find device and flash / update firmware** spustí **Install / Flash**.
+- Bez přihlášení **Find device and flash demo firmware** spustí **Flash Demo** a nahradí stávající firmware na desce demo verzí.
 
 ### Co aplikace kontroluje na pozadí
 
@@ -460,16 +479,15 @@ Zkratka: tlačítko **Find device and flash / update firmware** ve spodní čás
 - dostupnost manifestu nejnovějšího firmware,
 - kompatibilitu firmware s verzí desktop aplikace,
 - kompatibilitu protokolu,
-- platnost uživatelského loginu,
+- platnost přihlášení u licencovaného firmwaru,
 - dostupnost lokálně cachované kompatibilní binárky.
 
 ### Důležité vlastnosti
 
-- firmware se cacheuje per MCU UID,
-- binárka je svázaná s konkrétním MCU UID,
+- licencovaný firmware se ukládá do cache pro konkrétní MCU UID, na které je vázaný,
+- demo firmware se ukládá do cache podle typu MCU,
 - kompatibilní lokální cache může být použita místo nového stahování,
-- nekompatibilní nebo chybějící metadata firmware aplikace odmítne,
-- pokud není uživatel přihlášený, firmware update skončí výzvou k loginu.
+- nekompatibilní nebo chybějící metadata firmware aplikace odmítne.
 
 ### Mass Erase
 
@@ -1290,7 +1308,7 @@ To znamená, že firmware nepotvrdil plný autentizovaný režim. Zkontrolujte l
 
 Zkontrolujte:
 
-- že jste přihlášení,
+- že jste přihlášení (nebo nahrajte bezplatné demo firmware, které přihlášení nevyžaduje),
 - že deska odpovídá očekávanému MCU,
 - že používáte verzi Sniffy kompatibilní s firmware,
 - že jiná aplikace nedrží ST-Link.

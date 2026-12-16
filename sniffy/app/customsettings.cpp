@@ -228,11 +228,10 @@ QString CustomSettings::getLastLoginFailure()
 
 bool CustomSettings::hasValidLogin()
 {
-    // Valid if token not 'none', validity in future, and last failure empty
+    if(userEmail.isEmpty() || userEmail == "Unknown user") return false;
     if(loginToken.isEmpty() || loginToken == QByteArray("none")) return false;
     if(!tokenValidity.isValid()) return false;
-    if(tokenValidity < QDateTime::currentDateTime()) return false;
-    return true;
+    return tokenValidity > QDateTime::currentDateTime();
 }
 
 void CustomSettings::setLastLoginFailure(const QString &value)

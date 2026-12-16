@@ -28,7 +28,7 @@ void WidgetLoginInfo::loginCallback(){
 void WidgetLoginInfo::updateInfo(){
     ui->label_email->setText(CustomSettings::getUserEmail());
 
-    if(QDateTime::currentDateTime()>CustomSettings::getTokenValidity()){
+    if(!CustomSettings::hasValidLogin()){
         ui->pushButton->setIcon(QIcon(Graphics::getGraphicsPath()+"user_error.png"));
         ui->label_valid->setText("Please login");
     }else{

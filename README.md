@@ -21,7 +21,7 @@ Jump to official project website [sniffylab.com](https://sniffylab.com) for regi
 - **Module Support**: Configurable modules for Oscilloscope, Signal Generator, PWM, and more.
 - **Frequency Analysis**: Two-input gain/phase sweeps with linear/logarithmic frequency and Vpp spacing, Bode plots, and CSV export on compatible hardware/firmware.
 - **Cross-Platform**: Builds for Windows, Linux, and macOS (Apple Silicon).
-- **Hardware Integration**: Full operational firmware for STM32 Nucleo boards available via commercial licensing (runs in restricted Demo mode by default).
+- **Hardware Integration**: Full operational firmware for STM32 Nucleo boards available via commercial licensing (runs in restricted Demo mode by default). A free demo firmware (oscilloscope and signal generator with fixed limits) can be flashed without an account from Settings → Firmware, and the web app offers "Continue in demo" when sign-in is not possible.
 
 ## Installation
 
@@ -91,7 +91,7 @@ use manual installation if automatic updates are unavailable.
 
 The Nucleo board needs the Sniffy firmware to operate as an instrument. There are two ways to get it onto the board:
 
-1. **From the application (recommended)** — log in, open **Settings → Firmware** and click **Install / Flash** (or click **Find device and flash / update firmware** at the bottom of the Device panel, which does both). The application downloads the latest compatible firmware for your board and flashes it through the ST-Link. Progress and a log are shown in the same dialog.
+1. **From the application (recommended)** — open **Settings → Firmware** and choose **Install / Flash** for licensed firmware (login required) or **Flash Demo** for the free demo. The shortcut at the bottom of the Device panel starts **Install / Flash** when signed in and **Flash Demo** when signed out. Both use ST-Link and show progress and a log in Settings.
 2. **Manually (fallback)** — download the firmware binary for your board from your profile on [sniffylab.com](https://sniffylab.com), then flash it yourself: either drag-and-drop the `.bin` onto the Nucleo board (which appears as a USB mass-storage device in DFU mode) or use [STM32CubeProgrammer](https://www.st.com/en/development-tools/stm32cubeprogrammer.html).
 
 ## Architecture

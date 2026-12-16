@@ -78,7 +78,7 @@ It therefore intentionally does not discuss absolute basics, such as the general
 - Windows or Linux,
 - the installed Sniffy application,
 - on Windows, the ST-Link driver, if not already in the system,
-- for firmware and licensed workflows, an internet connection and a user account on sniffylab.com.
+- an internet connection for firmware downloads and a sniffylab.com account for licensed firmware.
 
 ### Drivers and permissions
 
@@ -283,6 +283,20 @@ If the firmware returns confirmation in demo mode, the application displays a "R
 - the token was not accepted,
 - some functions are meant to be restricted or inactive.
 
+### Demo firmware (no account needed)
+
+Anyone can flash the free **demo firmware** without logging in: **Settings → Firmware → Free demo firmware (no login) → Flash Demo**.
+It is a separate build that contains only the oscilloscope (1 MSPS, 10k samples) and the signal generator (100 kS/s, 1k samples); on the
+Nucleo-F401RE only the oscilloscope is available. All other modules answer as "not supported", like on a board that does not have them.
+
+When the application connects to demo firmware it recognizes it automatically (the board reports `FLAV:DEMO`), shows
+"Demo firmware connected" and does **not** send a token, enroll the board on the server, wait for a renewal or reopen the connection.
+While the board is connected, **Device → System Info** shows **Demo firmware** below the FW version.
+Logging in later does not change this; to unlock all instruments flash the licensed firmware (**Install / Flash**) while logged in.
+The web app offers the same: if the website login fails, choose **Continue in demo** on the start screen.
+
+Downloading demo firmware is recorded on the server only as an anonymous counter (no account, no IP address).
+
 ### Device module
 
 The Device module is the first and key module. It displays:
@@ -292,7 +306,7 @@ The Device module is the first and key module. It displays:
 - information about the device, firmware, and protocol,
 - pin mapping for active modules,
 - graphics of the board and its pinout,
-- a **Find device and flash / update firmware** button at the bottom of the panel, which opens Settings → Firmware and starts Install / Flash (see section 8, Firmware update).
+- a firmware shortcut at the bottom of the panel that opens **Settings → Firmware** and starts the install for your login status (see section 8).
 
 ### Switching between board image and pinout
 
@@ -350,7 +364,7 @@ Login is handled by a separate login dialog and server authentication on sniffyl
 
 - the token is issued for 1 week,
 - the application stores its validity locally,
-- upon expiration or with an invalid session, a firmware update or other protected action will require a new login.
+- if the session expires, installing licensed firmware requires a new login. **Flash Demo** remains available.
 
 A network failure does not extend the cached expiry, and expired paid tokens are never sent to the
 board. Logging in without a board on the same account does not replace or extend a still-valid paid
@@ -359,7 +373,7 @@ The locally saved license tier only guides connection timing; firmware still ver
 
 ### When the login is important
 
-- when downloading compatible firmware from the server,
+- when downloading licensed firmware from the server,
 - when restoring sessions linked to a licensed device,
 - during the handshake between the application and firmware, if the device requires verification.
 
@@ -418,7 +432,8 @@ After changing the theme, the application may warn that a restart is advisable f
 
 The Firmware section contains:
 
-- Install / Flash button,
+- **Install / Flash** for licensed firmware (disabled when signed out),
+- **Flash Demo** for demo firmware, with or without a login,
 - progress bar,
 - operation progress log,
 - Mass Erase button.
@@ -443,14 +458,17 @@ The firmware update is designed to be as simple as possible for the user, yet se
 
 ### Typical workflow
 
-1. Log in.
+1. Log in for licensed firmware. Skip this step for demo firmware.
 2. Open Settings.
 3. Go to Firmware.
-4. Click Install / Flash.
+4. Click **Install / Flash** or **Flash Demo**.
 5. Monitor the progress bar and log.
 6. After completion, let the application reopen the device or reconnect the board manually.
 
-Shortcut: the **Find device and flash / update firmware** button at the bottom of the Device panel does steps 2–4 in one click.
+The Device shortcut does steps 2–4 in one click:
+
+- Signed in: **Find device and flash / update firmware** starts **Install / Flash**.
+- Signed out: **Find device and flash demo firmware** starts **Flash Demo**, replacing the firmware currently on the board.
 
 ### What the application checks in the background
 
@@ -459,16 +477,15 @@ Shortcut: the **Find device and flash / update firmware** button at the bottom o
 - availability of the latest firmware manifest,
 - firmware compatibility with the desktop application version,
 - protocol compatibility,
-- user login validity,
+- user login validity for licensed firmware,
 - availability of a locally cached compatible binary.
 
 ### Important features
 
-- firmware is cached per MCU UID,
-- the binary is tied to the specific MCU UID,
+- licensed firmware is cached and bound to the specific MCU UID,
+- demo firmware is cached per MCU model,
 - a compatible local cache can be used instead of a new download,
-- incompatible or missing firmware metadata is rejected by the application,
-- if the user is not logged in, the firmware update ends with a prompt to log in.
+- incompatible or missing firmware metadata is rejected by the application.
 
 ### Mass Erase
 
@@ -1295,7 +1312,7 @@ This means that the firmware did not confirm a full authenticated mode. Check th
 
 Check:
 
-- that you are logged in,
+- that you are logged in (or flash the free demo firmware, which needs no login),
 - that the board matches the expected MCU,
 - that you are using a Sniffy version compatible with the firmware,
 - that another application is not holding the ST-Link.

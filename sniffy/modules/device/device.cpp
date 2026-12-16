@@ -63,6 +63,16 @@ void Device::updateGUIDeviceList(QList<DeviceDescriptor> deviceList, bool autoCo
     }
 }
 
+void Device::setFirmwareLoginState(bool loggedIn)
+{
+    deviceWindow->firmwareButton->setText(loggedIn ? tr("Find device and flash / update firmware")
+                                                 : tr("Find device and flash demo firmware"));
+    deviceWindow->firmwareButton->setToolTip(loggedIn
+        ? tr("Opens Settings > Firmware and installs the latest firmware to the board found through the ST-Link.")
+        : tr("Opens Settings > Firmware and installs the free demo firmware through ST-Link. "
+             "Log in to install licensed firmware."));
+}
+
 void Device::addModuleDescription(QString name, QList<QString> labels, QList<QString> values)
 {
     deviceWindow->addModuleDescription(name,labels,values);
@@ -113,16 +123,18 @@ void Device::passSystemSpecificationToGUI()
         firmwareValue += QStringLiteral(" <span style=\"color:%1;\">Not Compatible</span>")
                              .arg(Graphics::palette().error.toHtmlEscaped());
     }
+    
+    if (deviceSpec->isDemoFirmware) {
+        firmwareValue = QStringLiteral("<span style=\"color:%1;\">Demo firmware</span> ").arg(Graphics::palette().warning.toHtmlEscaped()) + firmwareValue;
+    }
     values.append(firmwareValue);
-    //labels.append("Free RTOS");
-    //values.append(deviceSpec->OS_Version);
     deviceWindow->addModuleDescription("System Info",labels,values);
 }
 
 DeviceSpec *Device::getDeviceSpec() const
 {
-    return deviceSpec;
-}
+        return deviceSpec;
+    }
 
 void Device::clearAllModuleDescriptions()
 {

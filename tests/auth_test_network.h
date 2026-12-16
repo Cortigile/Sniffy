@@ -22,8 +22,15 @@ public:
 
     void complete(const QJsonObject &response)
     {
-        body.setData(QJsonDocument(response).toJson(QJsonDocument::Compact));
+        completeRaw(QJsonDocument(response).toJson(QJsonDocument::Compact));
+    }
+
+    void completeRaw(const QByteArray &data, const QMap<QByteArray, QByteArray> &headers = {})
+    {
+        body.setData(data);
         body.open(QIODevice::ReadOnly);
+        for (auto it = headers.cbegin(); it != headers.cend(); ++it)
+            setRawHeader(it.key(), it.value());
         setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
         setFinished(true);
         emit finished();

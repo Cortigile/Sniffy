@@ -58,8 +58,9 @@
             <div id="actions" hidden>
                 <button type="button" onclick="location.reload()">Retry</button>
                 <a id="login" class="login" hidden>Log in</a>
+                <button id="demo" type="button" onclick="continueInDemo()" hidden>Continue in demo</button>
             </div>
-            <p class="hint">Your workspace opens after secure sign-in.</p>
+            <p id="hint" class="hint">Your workspace opens after secure sign-in.</p>
             <noscript>Enable JavaScript to use Sniffy.</noscript>
         </div>
     </main>
@@ -71,6 +72,8 @@
         const status = document.querySelector('#status');
         const progress = document.querySelector('#progress');
         const login = document.querySelector('#login');
+        const demo = document.querySelector('#demo');
+        const hint = document.querySelector('#hint');
         const motto = document.querySelector('#motto');
         const mottos = [
             'Chasing the peripherals...',
@@ -95,11 +98,13 @@
         let runtimeReady = false;
         let authenticated = false;
         let failed = false;
+        let signInFailed = false;
 
         login.href = '/login/?redirect_to=' + encodeURIComponent(location.href);
 
         function showError(message, authenticationError = false) {
             failed = true;
+            signInFailed = authenticationError;
             clearInterval(mottoTimer);
             motto.hidden = true;
             screen.style.visibility = 'hidden';
@@ -112,6 +117,12 @@
             progress.hidden = true;
             document.querySelector('#actions').hidden = false;
             login.hidden = !authenticationError;
+            // Demo needs the C++ side (registered at startup), so it is offered only when that is ready.
+            demo.hidden = !authenticationError || typeof window.sniffyStartup.continueInDemo !== 'function';
+            demo.disabled = false;
+            hint.textContent = demo.hidden
+                ? 'Your workspace opens after secure sign-in.'
+                : 'No account? Demo mode offers the oscilloscope and signal generator with fixed limits.';
         }
 
         function showWorkspace() {
@@ -124,7 +135,15 @@
             loading.hidden = true;
         }
 
+        function continueInDemo() {
+            if (!signInFailed || typeof window.sniffyStartup.continueInDemo !== 'function') return;
+            demo.disabled = true;
+            window.sniffyStartup.continueInDemo();
+        }
+
         // C++ signals readiness only after LoginDialog has stored a valid token. No token enters the DOM.
+        // Demo mode is the one other way in: it is accepted only after a failed sign-in, and the
+        // firmware itself limits what a board without a licence can do.
         window.sniffyStartup = {
             authenticated() {
                 authenticated = true;
@@ -132,6 +151,13 @@
             },
             authenticationFailed(message) {
                 if (!authenticated) showError(message, true);
+            },
+            demoStarted() {
+                if (!signInFailed) return;
+                signInFailed = false;
+                failed = false;
+                authenticated = true;
+                showWorkspace();
             }
         };
 

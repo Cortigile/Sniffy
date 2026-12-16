@@ -47,6 +47,7 @@ private:
 
     // Flasher widgets
     WidgetButtons *buttonsFlash;
+    WidgetButtons *buttonsFlashDemo;
     WidgetButtons *buttonsErase;
     WidgetButtons *buttonsLicenses;
     WidgetButtons *buttonsCheckUpdates;
@@ -63,27 +64,34 @@ private:
 
 public slots:
     void closeDialog(int isCanceled);
-    // Shows the Firmware page and starts Install / Flash, as if its button had been clicked
+    // Device shortcut: install the licensed firmware when signed in, otherwise flash the demo.
     void openFirmwareInstall();
     void onUserLoginChanged();
     void setUpdateStatusText(const QString &text);
     void onFirmwareOperationReady();
 
 private:
+    friend class DeviceMediatorTest;
+
     enum class FirmwareUiOperation {
         None,
         Flash,
+        FlashDemo,
         Erase
     };
 
     int m_lastStatusType = 0;
     FirmwareUiOperation m_lastFirmwareOperation = FirmwareUiOperation::None;
     bool m_waitingForFirmwareReady = false;
+    bool firmwareOperationInProgress() const;
+    bool requireFirmwareLogin();
 
 private slots:
     void restartWarning();
     void sessionButtonClicked(int index, int optionalEmitParam = 0);
     void onFlashButtonClicked(int index, int optionalEmitParam = 0);
+    void onFlashDemoButtonClicked(int index, int optionalEmitParam = 0);
+    void startFirmwareFlash(FirmwareUiOperation operation);
     void onEraseButtonClicked(int index, int optionalEmitParam = 0);
     void showThirdPartyLicenses();
     

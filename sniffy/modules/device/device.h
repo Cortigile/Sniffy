@@ -24,6 +24,7 @@ public:
     DeviceSpec *getDeviceSpec() const;
 
     void updateGUIDeviceList(QList<DeviceDescriptor> deviceList, bool autoConnectSingle = false);
+    void setFirmwareLoginState(bool loggedIn);
 
     void errorHandler(QByteArray error);
 

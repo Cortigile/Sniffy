@@ -245,6 +245,11 @@ SettingsDialog::SettingsDialog(Authenticator *auth, QWidget *parent) : QDialog(p
     buttonsFlash->setText("Install / Flash", 0);
     firmwareLayout->addWidget(buttonsFlash);
 
+    // The demo firmware (Scope + Signal generator, fixed limits) needs no login and carries no licensing.
+    buttonsFlashDemo = new WidgetButtons(firmwarePage, 1, ButtonTypes::NORMAL, "Free demo firmware (no login)");
+    buttonsFlashDemo->setText("Flash Demo", 0);
+    firmwareLayout->addWidget(buttonsFlashDemo);
+
     flashProgressBar = new SimpleHProgressBar(firmwarePage);
     flashProgressBar->setRange(0, 100);
     flashProgressBar->setValue(0);
@@ -315,6 +320,7 @@ SettingsDialog::SettingsDialog(Authenticator *auth, QWidget *parent) : QDialog(p
     m_firmwareManager = new FirmwareManager(auth, this);
 
     connect(buttonsFlash, &WidgetButtons::clicked, this, &SettingsDialog::onFlashButtonClicked);
+    connect(buttonsFlashDemo, &WidgetButtons::clicked, this, &SettingsDialog::onFlashDemoButtonClicked);
 
     connect(m_firmwareManager, &FirmwareManager::progressChanged, this, &SettingsDialog::onFirmwareProgress);
     connect(m_firmwareManager, &FirmwareManager::statusMessage, this, &SettingsDialog::onFirmwareStatusMessage);
@@ -358,6 +364,7 @@ SettingsDialog::SettingsDialog(Authenticator *auth, QWidget *parent) : QDialog(p
     connect(buttonsDone, &WidgetButtons::clicked, this, &SettingsDialog::closeDialog);
     connect(selTheme, &WidgetSelection::selectedIndexChanged, this, &SettingsDialog::restartWarning);
     connect(buttonsSession, &WidgetButtons::clicked, this, &SettingsDialog::sessionButtonClicked);
+    onUserLoginChanged();
 }
 
 SettingsDialog::~SettingsDialog()
@@ -371,13 +378,7 @@ void SettingsDialog::open()
     infoLabel->setValue("");
     infoLabel->setColor(Graphics::palette().textAll);
 
-    // Clear flash status if it was a login error and we are now logged in
-    if (m_lastStatusType == FirmwareManager::MsgLoginRequired && CustomSettings::hasValidLogin())
-    {
-        flashLogWindow->clear();
-        flashLogWindow->setVisible(false);
-        m_lastStatusType = FirmwareManager::MsgInfo;
-    }
+    onUserLoginChanged();
 
     this->show();
     this->raise();
@@ -389,7 +390,7 @@ void SettingsDialog::openFirmwareInstall()
     firmwareNavButton->setChecked(true);
     pages->setCurrentWidget(firmwarePage);
     open();
-    onFlashButtonClicked(0);
+    startFirmwareFlash(CustomSettings::hasValidLogin() ? FirmwareUiOperation::Flash : FirmwareUiOperation::FlashDemo);
 }
 
 void SettingsDialog::closeDialog(int isCanceled)
@@ -438,18 +439,45 @@ void SettingsDialog::onFlashButtonClicked(int index, int optionalEmitParam)
 {
     Q_UNUSED(index);
     Q_UNUSED(optionalEmitParam);
+    startFirmwareFlash(FirmwareUiOperation::Flash);
+}
 
-    if (m_lastFirmwareOperation != FirmwareUiOperation::None || m_firmwareManager->isFlashInProgress())
+void SettingsDialog::onFlashDemoButtonClicked(int index, int optionalEmitParam)
+{
+    Q_UNUSED(index);
+    Q_UNUSED(optionalEmitParam);
+    startFirmwareFlash(FirmwareUiOperation::FlashDemo);
+}
+
+bool SettingsDialog::firmwareOperationInProgress() const
+{
+    return m_lastFirmwareOperation != FirmwareUiOperation::None || m_firmwareManager->isFlashInProgress();
+}
+
+bool SettingsDialog::requireFirmwareLogin()
+{
+    if (CustomSettings::hasValidLogin()) return true;
+
+    onUserLoginChanged();
+    onFirmwareStatusMessage(tr("Log in to install licensed firmware, or choose Flash Demo."),
+                            Graphics::palette().warning, FirmwareManager::MsgLoginRequired);
+    return false;
+}
+
+void SettingsDialog::startFirmwareFlash(FirmwareUiOperation operation)
+{
+    if (firmwareOperationInProgress())
     {
         flashLogWindow->setVisible(true);
         flashLogWindow->appendHtml(QString("<font color=\"%1\">%2</font>").arg(Graphics::palette().warning, "Flash already in progress..."));
         return;
     }
+    if (operation == FirmwareUiOperation::Flash && !requireFirmwareLogin()) return;
 
     flashProgressBar->setVisible(true);
     flashLogWindow->setVisible(true);
     flashLogWindow->clear();
-    m_lastFirmwareOperation = FirmwareUiOperation::Flash;
+    m_lastFirmwareOperation = operation;
 
     m_waitingForFirmwareReady = true;
     onFirmwareOperationStarted();
@@ -461,7 +489,7 @@ void SettingsDialog::onEraseButtonClicked(int index, int optionalEmitParam)
     Q_UNUSED(index);
     Q_UNUSED(optionalEmitParam);
 
-    if (m_lastFirmwareOperation != FirmwareUiOperation::None || m_firmwareManager->isFlashInProgress())
+    if (firmwareOperationInProgress())
     {
         flashLogWindow->setVisible(true);
         flashLogWindow->appendHtml(QString("<font color=\"%1\">%2</font>").arg(Graphics::palette().warning, "Operation already in progress..."));
@@ -481,7 +509,14 @@ void SettingsDialog::onFirmwareOperationReady()
     if (!m_waitingForFirmwareReady) return;
     m_waitingForFirmwareReady = false;
     if (m_lastFirmwareOperation == FirmwareUiOperation::Flash) {
+        // The login can expire while the transport is closing. Never silently switch an install to demo.
+        if (!requireFirmwareLogin()) {
+            onFirmwareOperationFinished(false);
+            return;
+        }
         m_firmwareManager->startUpdateProcess();
+    } else if (m_lastFirmwareOperation == FirmwareUiOperation::FlashDemo) {
+        m_firmwareManager->startDemoUpdateProcess();
     } else if (m_lastFirmwareOperation == FirmwareUiOperation::Erase) {
         m_firmwareManager->startMassErase();
     }
@@ -539,8 +574,10 @@ void SettingsDialog::onFirmwareLogMessage(const QString &message)
 
 void SettingsDialog::onUserLoginChanged()
 {
-    // If the last error was about login, and now we have a valid login, clear the error
-    if (m_lastStatusType == FirmwareManager::MsgLoginRequired && CustomSettings::hasValidLogin())
+    const bool loggedIn = CustomSettings::hasValidLogin();
+    buttonsFlash->setEnabled(loggedIn && !firmwareOperationInProgress());
+    buttonsFlash->setToolTip(loggedIn ? QString() : tr("Log in to install licensed firmware."));
+    if (m_lastStatusType == FirmwareManager::MsgLoginRequired && loggedIn)
     {
         flashLogWindow->clear();
         flashLogWindow->setVisible(false);
@@ -559,16 +596,19 @@ void SettingsDialog::setUpdateStatusText(const QString &text)
 void SettingsDialog::onFirmwareOperationStarted()
 {
     buttonsFlash->setEnabled(false);
+    buttonsFlashDemo->setEnabled(false);
     buttonsErase->setEnabled(false);
 }
 
 void SettingsDialog::onFirmwareOperationFinished(bool success)
 {
     if (m_lastFirmwareOperation == FirmwareUiOperation::None) return;
-    const bool flashed = m_lastFirmwareOperation == FirmwareUiOperation::Flash;
+    const bool flashed = m_lastFirmwareOperation == FirmwareUiOperation::Flash
+        || m_lastFirmwareOperation == FirmwareUiOperation::FlashDemo;
     m_waitingForFirmwareReady = false;
     m_lastFirmwareOperation = FirmwareUiOperation::None;
-    buttonsFlash->setEnabled(true);
+    onUserLoginChanged();
+    buttonsFlashDemo->setEnabled(true);
     buttonsErase->setEnabled(true);
     emit firmwareOperationFinished(success, flashed);
 }

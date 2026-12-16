@@ -41,6 +41,30 @@ Right - area for dock widgets
 #include "gui/toastwidget.h"
 #include "gui/filedialogs.h"
 
+#ifdef Q_OS_WASM
+// Registers the browser's "Continue in demo" button (platform/web/webstartup.js).
+extern "C" void sniffy_startup_init(void (*onContinueInDemo)());
+
+namespace {
+MainWindow *g_browserWindow = nullptr;
+
+void onContinueInDemoClicked()
+{
+    if (g_browserWindow != nullptr) {
+        g_browserWindow->continueInDemo();
+    }
+}
+}
+
+void MainWindow::continueInDemo()
+{
+    qInfo() << "[Login] Continuing in demo mode without a website login";
+    show();
+    showBottomLeftPopup(tr("Demo mode: flash the free demo firmware (Settings > Firmware). "
+                           "Log in on www.sniffylab.com and reload for all instruments."));
+    EM_ASM({ window.sniffyStartup.demoStarted(); });
+}
+#endif
 
 MainWindow::MainWindow(QWidget *parent):
     QMainWindow(parent),
@@ -101,6 +125,8 @@ MainWindow::MainWindow(QWidget *parent):
     });
     // The browser app is only reachable by users logged in on the site: sign in from that session.
     QTimer::singleShot(0, authenticator, [this]() { authenticator->checkLogin(QString()); });
+    g_browserWindow = this;
+    sniffy_startup_init(&onContinueInDemoClicked);
 #endif
 
     // The browser build is always current (served by the host) and cannot talk to local IPC clients.
@@ -364,8 +390,9 @@ void MainWindow::setupMainWindowComponents(){
     connect(footer,&WidgetFooter::settingsClicked,this,&MainWindow::openSettingDialog);
     connect(loginInfo,&WidgetLoginInfo::loginDialogClicked,this,&MainWindow::openLoginDialog);
     connect(logindial,&LoginDialog::loggedOut,deviceMediator,&DeviceMediator::reopenDeviceAfterLogin);
-    connect(logindial,&LoginDialog::loginInfoChanged,this,&MainWindow::onLoginInfoChanged);
-    connect(authenticator, &Authenticator::authenticationSucceeded, this, &MainWindow::updateLoginInfo);
+    connect(logindial, &LoginDialog::loginInfoChanged, loginInfo, &WidgetLoginInfo::updateInfo);
+    connect(logindial, &LoginDialog::loginInfoChanged, deviceMediator->getDevice(), &Device::setFirmwareLoginState);
+    deviceMediator->getDevice()->setFirmwareLoginState(CustomSettings::hasValidLogin());
     connect(authenticator, &Authenticator::popupMessageRequested, this, &MainWindow::showBottomLeftPopup);
     connect(deviceMediator, &DeviceMediator::popupMessageRequested, this, &MainWindow::showBottomLeftPopup);
 
@@ -390,19 +417,6 @@ void MainWindow::setMenuSize(bool isWide){
 void MainWindow::openLoginDialog()
 {
     logindial->open();
-}
-
-void MainWindow::updateLoginInfo(const QDateTime &validity, const QByteArray &token, bool manualLogin)
-{
-    Q_UNUSED(validity);
-    Q_UNUSED(token);
-    Q_UNUSED(manualLogin);
-    loginInfo->updateInfo();
-}
-
-void MainWindow::onLoginInfoChanged()
-{
-    loginInfo->updateInfo();
 }
 
 void MainWindow::openSettingDialog()
@@ -505,6 +519,11 @@ void MainWindow::setMenuNarrow(){
 
 MainWindow::~MainWindow()
 {
+#ifdef Q_OS_WASM
+    if (g_browserWindow == this) {
+        g_browserWindow = nullptr;
+    }
+#endif
     delete ui;
 }
 

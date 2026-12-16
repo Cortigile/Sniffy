@@ -37,6 +37,10 @@ public:
     MainWindow(QWidget *parent = nullptr);
     ~MainWindow();
     void closeEvent (QCloseEvent *event);
+#ifdef Q_OS_WASM
+    // Browser build, login failed: open the workspace without a login (demo firmware only).
+    void continueInDemo();
+#endif
 
 private:    
     Ui::MainWindow *ui;
@@ -99,8 +103,6 @@ private slots:
     void onOpenLoadSessionRequested(QString deviceName);
     void setMenuSize(bool isWide);
     void openLoginDialog();
-    void updateLoginInfo(const QDateTime &validity, const QByteArray &token, bool manualLogin);
-    void onLoginInfoChanged(); // Update login info widget when logged out
     void openSettingDialog();
     void handleUpdateQuitRequested();
     // Show a small popup/toast in the bottom-left corner of the app window

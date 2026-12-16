@@ -31,6 +31,8 @@ public:
     Q_ENUM(StatusMessageType)
 
     void startUpdateProcess();
+    // Flashes the unlicensed demo firmware (Scope + Signal generator). Needs no login.
+    void startDemoUpdateProcess();
     void startMassErase();
     bool isFlashInProgress() const;
 
@@ -57,6 +59,8 @@ private slots:
     void onFirmwareDownloadFinished(QNetworkReply *reply);
 
 private:
+    friend class DeviceMediatorTest;
+    void startFlash(bool demo);
     void finishOperation(bool success);
     void failOperation(const QString &msg, int msgType = MsgError);
     QString cachedFirmwarePath(const QString &uidHex) const;
@@ -67,6 +71,10 @@ private:
     bool validateFirmwareReplyHeaders(QNetworkReply *reply, const QString &expectedMcu, QString *message) const;
     void requestLatestFirmwareManifest(const QString &uidHex, const QString &mcu);
     void requestFirmwareBinary(const QString &uidHex, const QString &mcu);
+    void requestDemoFirmwareManifest(const QString &mcu);
+    void requestDemoFirmwareBinary(const QString &mcu);
+    void handleDemoManifestReply(QNetworkReply *reply);
+    void handleDemoBinaryReply(QNetworkReply *reply);
 
     IFlasher *m_flasher;
     QThread *m_flasherThread = nullptr;
@@ -75,6 +83,7 @@ private:
     bool m_flashInProgress;
     bool m_finishingOperation = false;
     bool m_operationSucceeded = false;
+    bool m_demoFlash = false;
     QString m_lastReadUidHex;
     QString m_lastReadMcu;
     FirmwareCompatibility::ReleaseManifest m_pendingManifest;

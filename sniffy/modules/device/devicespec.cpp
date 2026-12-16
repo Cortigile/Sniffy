@@ -65,10 +65,19 @@ void DeviceSpec::parseSpecification(QByteArray spec){
         TX_pin = specParams[13];
         RX_pin = specParams[14];
 
+        isDemoFirmware = false;
         if(specParams.length()>=18 && specParams[15] == "USB_"){
             useUsb = true;
             DP_pin = specParams[16];
             DM_pin = specParams[17];
+        }
+        // Demo firmware appends "FLAV:DEMO:" after the optional USB block. Boards without the marker are
+        // treated as licensed firmware.
+        for(int i = 15; i + 1 < specParams.length(); ++i){
+            if(specParams[i] == "FLAV" && specParams[i + 1] == "DEMO"){
+                isDemoFirmware = true;
+                break;
+            }
         }
         isSpecificationLoaded = true;
     }

@@ -37,6 +37,8 @@ public:
     bool useUsb = false;
     QString DP_pin;
     QString DM_pin;
+    // Unlicensed demo firmware (Scope + Signal generator): no token, no enrollment, no re-login reconnect.
+    bool isDemoFirmware = false;
 };
 
 #endif // DEVICESPEC_H

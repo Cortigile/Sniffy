@@ -8,6 +8,8 @@
 #include <QUrl>
 #include <QUrlQuery>
 #include <QDateTime>
+#include <algorithm>
+#include <limits>
 #include "gui/clickablelabel.h"
 #include "authenticator.h"
 
@@ -62,8 +64,6 @@ LoginDialog::LoginDialog(Authenticator *authenticator, QWidget *parent) :
     logoutLabel->setStyleSheet("color: " + Graphics::palette().textLabel + "; text-decoration: underline; cursor: pointer;");
     logoutLabel->setToolTip("Click to logout");
     logoutLabel->setCursor(Qt::PointingHandCursor);
-    // Hide by default unless valid login exists
-    logoutLabel->setVisible(CustomSettings::hasValidLogin());
     layout->addWidget(logoutLabel);
 
     WidgetSeparator *sep2 = new WidgetSeparator(this);
@@ -80,8 +80,10 @@ LoginDialog::LoginDialog(Authenticator *authenticator, QWidget *parent) :
         userEmail->setText(CustomSettings::getUserEmail());
     } // else leave empty so placeholder shows
 
-    // Keep account identity stable while authenticated; edit only after logout.
-    userEmail->setEnabled(!CustomSettings::hasValidLogin());
+    loginExpiryTimer.setSingleShot(true);
+    loginExpiryTimer.setTimerType(Qt::PreciseTimer);
+    connect(&loginExpiryTimer, &QTimer::timeout, this, &LoginDialog::refreshLoginState);
+    refreshLoginState();
 
     // Connect to shared authenticator
     connect(auth, &Authenticator::requestStarted, this, [this]() {
@@ -127,9 +129,7 @@ LoginDialog::LoginDialog(Authenticator *authenticator, QWidget *parent) :
         }
         reportFailure(finalMessage, code, false);
     });
-    connect(auth, &Authenticator::authenticationSucceeded, this, [this](const QDateTime &, const QByteArray &, bool manualLogin){
-        finalizeSuccess(manualLogin);
-    });
+    connect(auth, &Authenticator::authenticationSucceeded, this, &LoginDialog::finalizeSuccess);
 
     connect(buttonsDone,&WidgetButtons::clicked,this,&LoginDialog::buttonAction);
     connect(logoutLabel, &ClickableLabel::clicked, this, &LoginDialog::performLogout);
@@ -205,21 +205,29 @@ void LoginDialog::openBrowserForAuth(const QString &email){
     auth->startPolling(false);
 }
 
-// Helper: finalize successful login
-void LoginDialog::finalizeSuccess(bool manualLogin){
+void LoginDialog::refreshLoginState()
+{
+    const bool loggedIn = CustomSettings::hasValidLogin();
+    logoutLabel->setVisible(loggedIn);
+    userEmail->setEnabled(!loggedIn);
+    loginExpiryTimer.stop();
+    if (loggedIn) {
+        const qint64 remaining = QDateTime::currentDateTime().msecsTo(CustomSettings::getTokenValidity());
+        const auto delay = std::clamp<qint64>(remaining, 1, std::numeric_limits<int>::max());
+        loginExpiryTimer.start(static_cast<int>(delay));
+    }
+    emit loginInfoChanged(loggedIn);
+}
+
+void LoginDialog::finalizeSuccess(){
     // Reset flags
     isPolling = false;
 
     userEmail->setText(CustomSettings::getUserEmail());
 
-    if (logoutLabel) logoutLabel->setVisible(true);
-    userEmail->setEnabled(false);
-
     info->setName("Login valid till: " + CustomSettings::getTokenValidity().toString("dd.MM.yyyy"));
     info->setColor(Graphics::palette().textAll);
-    if(manualLogin){
-        emit loginInfoChanged();
-    }
+    refreshLoginState();
     if(this->isVisible()){
         close();
     }
@@ -228,12 +236,10 @@ void LoginDialog::finalizeSuccess(bool manualLogin){
 
 void LoginDialog::open()
 {
+    refreshLoginState();
     this->show();
     this->raise();
     this->activateWindow();
-    const bool hasValidLogin = CustomSettings::hasValidLogin();
-    if (logoutLabel) logoutLabel->setVisible(hasValidLogin);
-    userEmail->setEnabled(!hasValidLogin);
 }
 
 void LoginDialog::buttonAction(int isCanceled)
@@ -276,12 +282,10 @@ void LoginDialog::performLogout()
 
     userEmail->setText("");
     userEmail->setPlaceholder("Unknown user", QColor(160,160,160));
-    userEmail->setEnabled(true);
 
     emit loggedOut();
-    emit loginInfoChanged();
+    refreshLoginState();
 
-    if (logoutLabel) logoutLabel->setVisible(false);
     info->setName("Logged out");
     info->setColor(Graphics::palette().textLabel);
     close();
