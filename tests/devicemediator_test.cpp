@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <QLabel>
 #include <QStackedWidget>
 #include <QTemporaryDir>
 #include <QUrlQuery>
@@ -6,6 +7,7 @@
 
 #include "app/devicemediator.h"
 #include "auth/authenticator.h"
+#include "auth/logindialog.h"
 #include "auth_test_network.h"
 #include "firmware/firmwaremanager.h"
 
@@ -568,14 +570,29 @@ private slots:
 
     void demoFlagClearsOnDisconnect()
     {
+        auto *device = mediator->getDevice()->getWidget();
+        const auto visibleValues = [device]() {
+            QStringList values;
+            for (auto *label : device->findChildren<QLabel *>("label_value")) {
+                if (label->isVisibleTo(device)) values.append(label->text());
+            }
+            return values;
+        };
+
         transport->demoFirmware = true;
         open();
         QVERIFY(mediator->getIsDemoFirmware());
+        const auto values = visibleValues();
+        const auto version = values.indexOf("v1.0.0 (2026-01-01)");
+        QVERIFY(version >= 0);
+        QVERIFY(values.value(version + 1).contains("Demo firmware"));
+
         mediator->close();
         QVERIFY(!mediator->getIsDemoFirmware());
         transport->demoFirmware = false;
         open();
         QVERIFY(!mediator->getIsDemoFirmware());
+        QVERIFY(visibleValues().filter("Demo firmware").isEmpty());
     }
 
     void demoFlashUsesPublicEndpointWithoutUid()
@@ -649,12 +666,29 @@ private slots:
         QVERIFY(!QFile::exists(cached));
     }
 
+    void devicePanelFirmwareButtonStartsInstall_data()
+    {
+        QTest::addColumn<bool>("loggedIn");
+        QTest::newRow("signed-out") << false;
+        QTest::newRow("signed-in-with-demo-tier") << true;
+    }
+
     void devicePanelFirmwareButtonStartsInstall()
     {
+        QFETCH(bool, loggedIn);
+        if (!loggedIn) CustomSettings::setUserEmail("");
+
         // firmwareOperationReady is left unconnected so the test never reaches a real ST-Link.
         auto *dialog = new SettingsDialog(auth, window.get());
         connect(dialog, &SettingsDialog::firmwareOperationRequested, mediator, &DeviceMediator::prepareFirmwareOperation);
         connect(mediator->getDevice(), &Device::firmwareInstallRequested, dialog, &SettingsDialog::openFirmwareInstall);
+
+        QCOMPARE(dialog->buttonsFlash->isEnabled(), loggedIn);
+        QVERIFY(dialog->buttonsFlashDemo->isEnabled());
+        if (!loggedIn) {
+            dialog->buttonsFlash->clickedInternal(0);
+            QVERIFY(!mediator->firmwareOperationPending);
+        }
 
         auto *button = mediator->getDevice()->getWidget()->findChild<WidgetButtons *>("firmwarebutton");
         QVERIFY(button);
@@ -666,6 +700,54 @@ private slots:
         QVERIFY(pages);
         QVERIFY(pages->currentWidget()->findChild<WidgetButtons *>("STM32 Firmware"));
         QVERIFY(mediator->firmwareOperationPending);
+        QCOMPARE(dialog->m_lastFirmwareOperation, loggedIn ? SettingsDialog::FirmwareUiOperation::Flash
+                                                         : SettingsDialog::FirmwareUiOperation::FlashDemo);
+        dialog->onUserLoginChanged();
+        QVERIFY(!dialog->buttonsFlash->isEnabled());
+        QVERIFY(!dialog->buttonsFlashDemo->isEnabled());
+        dialog->onFirmwareOperationFinished(true);
+        QCOMPARE(dialog->buttonsFlash->isEnabled(), loggedIn);
+        QVERIFY(dialog->buttonsFlashDemo->isEnabled());
+    }
+
+    void firmwareActionsFollowLoginExpiryRenewalAndLogout()
+    {
+        CustomSettings::setUserEmail("");
+        LoginDialog login(auth, window.get());
+        SettingsDialog dialog(auth, window.get());
+        connect(&login, &LoginDialog::loginInfoChanged, &dialog, &SettingsDialog::onUserLoginChanged);
+        connect(&login, &LoginDialog::loginInfoChanged, mediator->getDevice(), &Device::setFirmwareLoginState);
+        auto *shortcut = mediator->getDevice()->getWidget()->findChild<WidgetButtons *>("firmwarebutton");
+        QVERIFY(shortcut);
+        dialog.open();
+        QVERIFY(!dialog.buttonsFlash->isEnabled());
+
+        auth->checkLogin("user@example.test");
+        auto grant = authTestGrant("DE");
+        grant["valid_till"] = QDateTime::currentDateTime().addSecs(1).toString(Qt::ISODateWithMs);
+        network->replies.last()->complete(grant);
+        QVERIFY(dialog.buttonsFlash->isEnabled());
+        QCOMPARE(shortcut->getText(0), QString("Find device and flash / update firmware"));
+
+        QTRY_VERIFY(!dialog.buttonsFlash->isEnabled());
+        QVERIFY(dialog.buttonsFlashDemo->isEnabled());
+        QVERIFY(shortcut->getText(0).contains("demo firmware"));
+
+        QVERIFY(auth->tokenRefresh());
+        network->replies.last()->complete(authTestGrant("FU"));
+        QVERIFY(dialog.buttonsFlash->isEnabled());
+        QVERIFY(!shortcut->getText(0).contains("demo firmware"));
+        dialog.buttonsFlashDemo->clickedInternal(0);
+        QCOMPARE(dialog.m_lastFirmwareOperation, SettingsDialog::FirmwareUiOperation::FlashDemo);
+
+        auto *logout = login.findChild<ClickableLabel *>();
+        QVERIFY(logout);
+        logout->clicked();
+        QVERIFY(!dialog.buttonsFlashDemo->isEnabled());
+        dialog.onFirmwareOperationFinished(false);
+        QVERIFY(!dialog.buttonsFlash->isEnabled());
+        QVERIFY(dialog.buttonsFlashDemo->isEnabled());
+        QVERIFY(shortcut->getText(0).contains("demo firmware"));
     }
 };
 

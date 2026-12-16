@@ -64,13 +64,15 @@ private:
 
 public slots:
     void closeDialog(int isCanceled);
-    // Shows the Firmware page and starts Install / Flash, as if its button had been clicked
+    // Device shortcut: install the licensed firmware when signed in, otherwise flash the demo.
     void openFirmwareInstall();
     void onUserLoginChanged();
     void setUpdateStatusText(const QString &text);
     void onFirmwareOperationReady();
 
 private:
+    friend class DeviceMediatorTest;
+
     enum class FirmwareUiOperation {
         None,
         Flash,
@@ -81,6 +83,8 @@ private:
     int m_lastStatusType = 0;
     FirmwareUiOperation m_lastFirmwareOperation = FirmwareUiOperation::None;
     bool m_waitingForFirmwareReady = false;
+    bool firmwareOperationInProgress() const;
+    bool requireFirmwareLogin();
 
 private slots:
     void restartWarning();

@@ -390,8 +390,9 @@ void MainWindow::setupMainWindowComponents(){
     connect(footer,&WidgetFooter::settingsClicked,this,&MainWindow::openSettingDialog);
     connect(loginInfo,&WidgetLoginInfo::loginDialogClicked,this,&MainWindow::openLoginDialog);
     connect(logindial,&LoginDialog::loggedOut,deviceMediator,&DeviceMediator::reopenDeviceAfterLogin);
-    connect(logindial,&LoginDialog::loginInfoChanged,this,&MainWindow::onLoginInfoChanged);
-    connect(authenticator, &Authenticator::authenticationSucceeded, this, &MainWindow::updateLoginInfo);
+    connect(logindial, &LoginDialog::loginInfoChanged, loginInfo, &WidgetLoginInfo::updateInfo);
+    connect(logindial, &LoginDialog::loginInfoChanged, deviceMediator->getDevice(), &Device::setFirmwareLoginState);
+    deviceMediator->getDevice()->setFirmwareLoginState(CustomSettings::hasValidLogin());
     connect(authenticator, &Authenticator::popupMessageRequested, this, &MainWindow::showBottomLeftPopup);
     connect(deviceMediator, &DeviceMediator::popupMessageRequested, this, &MainWindow::showBottomLeftPopup);
 
@@ -416,19 +417,6 @@ void MainWindow::setMenuSize(bool isWide){
 void MainWindow::openLoginDialog()
 {
     logindial->open();
-}
-
-void MainWindow::updateLoginInfo(const QDateTime &validity, const QByteArray &token, bool manualLogin)
-{
-    Q_UNUSED(validity);
-    Q_UNUSED(token);
-    Q_UNUSED(manualLogin);
-    loginInfo->updateInfo();
-}
-
-void MainWindow::onLoginInfoChanged()
-{
-    loginInfo->updateInfo();
 }
 
 void MainWindow::openSettingDialog()

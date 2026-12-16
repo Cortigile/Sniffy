@@ -71,9 +71,6 @@ DeviceWindow::DeviceWindow(QWidget *parent) :
 
     firmwareButton = new WidgetButtons(firmwareArea,1);
     firmwareButton->setObjectName("firmwarebutton");
-    firmwareButton->setText("Find device and flash / update firmware",0);
-    firmwareButton->setToolTip(tr("Opens Settings > Firmware and installs the latest firmware "
-                                  "to the board found through the ST-Link."));
     firmwareLayout->addWidget(firmwareButton);
 
     ui->verticalLayout_specification->addWidget(firmwareArea);

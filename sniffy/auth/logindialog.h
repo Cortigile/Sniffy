@@ -48,17 +48,19 @@ private:
     
     // Flag to track if we are currently polling (to distinguish from initial check)
     bool isPolling = false;
+    QTimer loginExpiryTimer;
 
     // Helper methods to reduce duplication
     void reportFailure(const QString &uiMessage, const QString &failureCode, bool clearToken, const QString &color = Graphics::palette().error);
     void checkLoginStatus(const QString &email);
     void openBrowserForAuth(const QString &email);
-    void finalizeSuccess(bool manualLogin);
+    void finalizeSuccess();
+    void refreshLoginState();
 
     void performLogout();
 
 signals:
-    void loginInfoChanged();
+    void loginInfoChanged(bool loggedIn);
     void loggedOut();
     void loginFailed(const QString &message);
 

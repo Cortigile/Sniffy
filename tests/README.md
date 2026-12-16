@@ -45,6 +45,8 @@ the server enrollment and every reopen, with or without a cached login, and to b
 The demo flash path of `FirmwareManager` (public `sniffy_fw_demo.php`, no UID in the request, a manifest
 without `flavor: "demo"` rejected, a binary without `X-Sniffy-Firmware-Flavor: demo` rejected and never cached)
 runs against a fake network in the same test.
+The firmware UI tests check that the Device shortcut selects the right install and that login,
+expiry, renewal and logout update the controls without enabling them during a pending flash.
 
 The browser start screen is covered without a browser: `node --test tests/web/startup.test.js`
 includes the "Continue in demo" button (offered only after a failed sign-in and only once C++ has
