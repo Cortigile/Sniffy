@@ -14,7 +14,7 @@ class TimeBaseAndMemory : public QObject
 public:
     explicit TimeBaseAndMemory(ScopeConfig *config, QObject *parent = nullptr);
     void handleMemoryPolicy();
-    void setMaxParams(int memorySize, int numChannels);
+    void setMaxParams(int memorySize, int numChannels, int groups = 0);
     void setTimeBase(qreal secPerDiv);
     void overWriteSamplingFreq(int freq);
     void overWriteMemoryLength(int samples);
@@ -25,8 +25,11 @@ public:
 
 private:
     ScopeConfig *config;
-    int maxNumChannels;
-    int maxMemorySize;
+    int maxNumChannels = 0;
+    int maxMemorySize = 0;
+    int scanGroups = 0;
+    int requestedLength = 0;
+    int maxSamples() const;
     qreal totalnumOfDiv;
 
 signals:

@@ -70,6 +70,8 @@ public:
     static const QByteArray SCOPE_NEXT;
     static const QByteArray SCOPE_FREQ;
     static const QByteArray SCOPE_ADC_CHANNEL;
+    static const QByteArray SCOPE_EXTRA_INPUTS;
+    static const QByteArray SCOPE_EXTRA_APPLIED;
     static const QByteArray SCOPE_ADC_CHANNEL_DEAFULT;
     static const QByteArray SCOPE_ADC_CHANNEL_VREF;
 

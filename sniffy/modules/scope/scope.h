@@ -7,6 +7,7 @@
 #include <QPointF>
 #include <QList>
 #include <QSettings>
+#include <QTimer>
 
 #include "timebaseandmemory.h"
 #include "scopewindow.h"
@@ -85,9 +86,16 @@ private:
     int historyIndex = -1;
     bool browsingHistory = false;
     bool samplingActive = false;
+    QByteArray inputMapping = "----";
+    unsigned captureMask = 0;
+    QTimer mappingTimeout;
+    bool resumeAfterMapping = false;
+    void applyMapping(const QByteArray &mapping, int enabled);
+    void updatePinReservation(const QList<ScopeInput> &inputs, int enabled);
     int displayedSamplingRate = 0;
     void displayCapture(int index, bool averaged);
     void updateHistoryControls();
+    void clearCaptures();
     void resetAverage();
 
     int FFTlength = 0;

@@ -9,7 +9,8 @@
 
 std::optional<ScopeCapture> ScopeCapture::decode(const QByteArray &data, float pretrigger,
                                                 QString &error,
-                                                std::optional<ScopeVoltageRange> voltageRange)
+                                                std::optional<ScopeVoltageRange> voltageRange,
+                                                unsigned expectedMask)
 {
     ScopeCapture capture;
     if (!std::isfinite(pretrigger) || pretrigger < 0 || pretrigger > 100) {
@@ -31,10 +32,13 @@ std::optional<ScopeCapture> ScopeCapture::decode(const QByteArray &data, float p
         stream >> header >> rate >> resolution >> length >> low >> high
                >> unused >> index >> channels;
         const int bytesPerSample = resolution > 8 ? 2 : 1;
+        const int expectedIndex = expectedMask ? qCountTrailingZeroBits(expectedMask) + 1 : channel;
         if (stream.status() != QDataStream::Ok || header != 0x4f53435f ||
             rate <= 0 || resolution < 1 || resolution > 16 ||
             length <= 0 || length > 500000 || length % bytesPerSample != 0 ||
-            low >= high || index != channel || channels < 1 || channels > MAX_SCOPE_CHANNELS ||
+            low >= high || index != expectedIndex || index > MAX_SCOPE_CHANNELS ||
+            channels < 1 || channels > MAX_SCOPE_CHANNELS || (!expectedMask && channels > 4) ||
+            (channel == 1 && expectedMask && (index != 1 || qPopulationCount(expectedMask) != channels)) ||
             (channel > 1 && channels != expectedChannels) ||
             stream.device()->bytesAvailable() < length) {
             error = QStringLiteral("Invalid or incomplete OSC_ channel %1").arg(channel);
@@ -68,7 +72,9 @@ std::optional<ScopeCapture> ScopeCapture::decode(const QByteArray &data, float p
             const qreal voltage = (value * spanMv / ((1u << resolution) - 1) + capture.rangeMin) / 1000;
             points.append(QPointF(minX + qreal(sample) / rate, voltage));
         }
-        capture.channels.append(points);
+        if (expectedMask) expectedMask &= expectedMask - 1;
+        capture.channels.resize(index);
+        capture.channels[index - 1] = std::move(points);
     }
     // Firmware appends S_OK after the final channel, before the serial delimiter.
     const QByteArray trailer = stream.device()->readAll();
@@ -84,10 +90,11 @@ bool ScopeCapture::compatibleWith(const ScopeCapture &other) const
 {
     if (samplingRate != other.samplingRate || resolution != other.resolution ||
         rangeMin != other.rangeMin || rangeMax != other.rangeMax ||
-        channels.size() != other.channels.size())
+        channels.size() != other.channels.size() || inputMapping != other.inputMapping)
         return false;
     for (int ch = 0; ch < channels.size(); ++ch) {
-        if (channels[ch].size() != other.channels[ch].size() || channels[ch].isEmpty() ||
+        if (channels[ch].isEmpty() && other.channels[ch].isEmpty()) continue;
+        if (channels[ch].size() != other.channels[ch].size() ||
             channels[ch].first().x() != other.channels[ch].first().x() ||
             channels[ch].last().x() != other.channels[ch].last().x())
             return false;

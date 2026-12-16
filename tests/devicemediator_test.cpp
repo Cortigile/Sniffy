@@ -55,6 +55,7 @@ public:
         return result;
     }
     void ack(bool demo) { emit newData(demo ? "TKN_ACK_DEMO" : "TKN_ACK_FULL"); }
+    void error(const QByteArray &code) { emit newData("ERR_" + code); }
 
     QByteArray uid = QByteArray::fromHex("0102030405060708090a0b0c");
     QByteArray protocol = QByteArray::number(SNIFFY_PROTOCOL_VERSION);
@@ -390,6 +391,29 @@ private slots:
         }
         transport->ack(true);
         QCOMPARE(transport->closes, quint64(0));
+    }
+
+    void tokenRejectionExplainsDemoMode_data()
+    {
+        QTest::addColumn<QByteArray>("code");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("uid-mismatch") << QByteArray::fromHex("0000f012") << QString("licensed for a different board");
+        QTest::newRow("unlisted-code") << QByteArray::fromHex("0000f002") << QString("firmware error 0xF002");
+    }
+
+    void tokenRejectionExplainsDemoMode()
+    {
+        QFETCH(QByteArray, code);
+        QFETCH(QString, expected);
+        cache(Tier::Full);
+        QSignalSpy popups(mediator, &DeviceMediator::popupMessageRequested);
+        open();
+        QCOMPARE(transport->tokens().size(), 1);
+        transport->error(code);
+        QTRY_VERIFY(mediator->remainingModulesWired);
+        QVERIFY(mediator->getIsDemoMode());
+        QCOMPARE(popups.size(), 1);
+        QVERIFY(popups.first().first().toString().contains(expected));
     }
 
     void disconnectInvalidatesWait_data()

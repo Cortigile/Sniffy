@@ -41,6 +41,8 @@ public:
     void setDisabledButton(bool disabled, int index);
     void setEnabledButton(bool enabled, int index);
     void setButtonHidden(bool hidden, int index);
+    bool isButtonAvailable(int index) const;
+    void arrangeRows(int columns);
     void disableAll();
     void enableAll(bool enable);
     void setChecked (bool checked, int index);

@@ -1,5 +1,6 @@
 #include "widgetlabelarea.h"
 #include "ui_widgetlabelarea.h"
+#include "modules/scope/scopedefs.h"
 #include <cmath>
 
 namespace {
@@ -48,18 +49,16 @@ WidgetLabelArea::WidgetLabelArea(QWidget *parent) :
     channLabelList.append(ui->label_ch2);
     channLabelList.append(ui->label_ch3);
     channLabelList.append(ui->label_ch4);
+    for (int i = channLabelList.size(); i < MAX_SCOPE_CHANNELS; ++i) {
+        auto *label = new QLabel(this);
+        ui->horizontalLayout->insertWidget(ui->horizontalLayout->indexOf(ui->label_math1), label);
+        channLabelList.append(label);
+    }
     channLabelList.append(ui->label_math1);
-    channLabelList.append(ui->label_math2);
-
-    ui->label_ch1->setStyleSheet("color:"+Graphics::getChannelColor(0));
-    ui->label_ch2->setStyleSheet("color:"+Graphics::getChannelColor(1));
-    ui->label_ch3->setStyleSheet("color:"+Graphics::getChannelColor(2));
-    ui->label_ch4->setStyleSheet("color:"+Graphics::getChannelColor(3));
-    ui->label_math1->setStyleSheet("color:"+Graphics::getChannelColor(4));
-    ui->label_math2->setStyleSheet("color:"+Graphics::getChannelColor(5));
-
-    for (QLabel *label : channLabelList) {
-        if(label) label->hide();
+    ui->label_math2->hide();
+    for (int i = 0; i < channLabelList.size(); ++i) {
+        channLabelList[i]->setStyleSheet("color:" + Graphics::getChannelColor(i));
+        channLabelList[i]->hide();
     }
     this->setStyleSheet("QWidget{background-color:" + Graphics::palette().dataInputArea + ";}");
 
@@ -86,7 +85,7 @@ void WidgetLabelArea::hideChannelLabels(){
 
 void WidgetLabelArea::setChannelScale(int index, QString Scale){
     int ch = index +1;
-    if(index>3){
+    if(index == MATH_CHANNEL_INDEX){
         channLabelList[index]->setText("Math "+Scale+" ");
     }else{
         channLabelList[index]->setText("CH"+QString::number(ch)+" "+Scale+" ");

@@ -778,7 +778,7 @@ void AgentBridge::onRawData(QByteArray data)
     int capturedSamplingRate = 0;
     int capturedResolution = 0;
 
-    while (numChannels > currentChannel) {
+    for (int record = 0; record < numChannels; ++record) {
         int samplingFreq;
         stream >> samplingFreq;
         stream >> samplingFreq;
@@ -805,7 +805,8 @@ void AgentBridge::onRawData(QByteArray data)
         stream >> tmpByte;
         numChannels = tmpByte;
 
-        if (length <= 0 || length > 500000) return;
+        if (length <= 0 || length > 500000 || currentChannel <= allTraces.size() ||
+            currentChannel > MAX_SCOPE_CHANNELS || numChannels < 1 || numChannels > MAX_SCOPE_CHANNELS) return;
 
         QVector<QPointF> points;
         points.reserve(samples);
@@ -1688,6 +1689,8 @@ void AgentBridge::registerHandlers()
         auto err = findScopePS(p, ps);
         if (!err.isEmpty()) return err;
         int ch = p.value(QStringLiteral("channel")).toInt(0);
+        if (!ps->buttonsTriggerChannel->isButtonAvailable(ch))
+            return QJsonObject{{QStringLiteral("error"), QStringLiteral("Trigger channel is not enabled")}, {QStringLiteral("code"), -32602}};
         ps->buttonsTriggerChannel->clickedInternal(ch);
         return QJsonObject{{QStringLiteral("ok"), true}};
     };
@@ -1698,10 +1701,17 @@ void AgentBridge::registerHandlers()
         auto err = findScopePS(p, ps);
         if (!err.isEmpty()) return err;
         int mask = p.value(QStringLiteral("channel_mask")).toInt(1);
+        int available = 0;
+        for (int i = 0; i < MAX_SCOPE_CHANNELS; ++i)
+            if (ps->buttonsChannelEnable->isButtonAvailable(i)) available |= 1 << i;
+        if (mask <= 0 || (mask & ~available))
+            return QJsonObject{{QStringLiteral("error"), QStringLiteral("Scope channel unavailable")}, {QStringLiteral("code"), -32602}};
         // Set individual CHECKABLE button states, then fire one clickedInternal to emit statusChanged
-        for (int i = 0; i < 4; ++i)
+        for (int i = 0; i < MAX_SCOPE_CHANNELS; ++i)
             ps->buttonsChannelEnable->setChecked((mask >> i) & 1, i);
         ps->buttonsChannelEnable->clickedInternal(0);
+        if (ps->buttonsChannelEnable->getStatus() != mask)
+            return QJsonObject{{QStringLiteral("error"), QStringLiteral("Scope input conflict")}, {QStringLiteral("code"), -32602}};
         return QJsonObject{{QStringLiteral("ok"), true}};
     };
 

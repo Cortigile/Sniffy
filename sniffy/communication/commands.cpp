@@ -66,6 +66,8 @@ const QByteArray Commands::SCOPE_PRETRIGGER = "PRET";
 const QByteArray Commands::SCOPE_NEXT = "NEXT";
 const QByteArray Commands::SCOPE_FREQ = "OSCF";
 const QByteArray Commands::SCOPE_ADC_CHANNEL = "A_CH";
+const QByteArray Commands::SCOPE_EXTRA_INPUTS = "XCHN";
+const QByteArray Commands::SCOPE_EXTRA_APPLIED = "X_OK";
 const QByteArray Commands::SCOPE_ADC_CHANNEL_DEAFULT = "ADEF";
 const QByteArray Commands::SCOPE_ADC_CHANNEL_VREF = "AREF";
 

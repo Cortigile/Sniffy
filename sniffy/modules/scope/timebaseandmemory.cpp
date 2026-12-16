@@ -5,10 +5,20 @@ TimeBaseAndMemory::TimeBaseAndMemory(ScopeConfig *config,QObject *parent) :  QOb
     totalnumOfDiv = qreal(DEFAULT_MEM_SAMPLES_LENGTH)/DEFAULT_SAMPL_PER_DIV;
 }
 
-void TimeBaseAndMemory::setMaxParams(int memorySize, int numChannels)
+void TimeBaseAndMemory::setMaxParams(int memorySize, int numChannels, int groups)
 {
     maxMemorySize = memorySize;
     maxNumChannels = numChannels;
+    scanGroups = groups;
+    requestedLength = config->dataLength;
+}
+
+int TimeBaseAndMemory::maxSamples() const
+{
+    int allocated = config->numberOfChannels;
+    if (scanGroups && allocated > scanGroups)
+        allocated = ((allocated + scanGroups - 1) / scanGroups) * scanGroups;
+    return maxMemorySize / allocated / (config->ADCresolution > 8 ? 2 : 1);
 }
 
 void TimeBaseAndMemory::setTimeBase(qreal secPerDiv)
@@ -36,8 +46,8 @@ void TimeBaseAndMemory::overWriteSamplingFreq(int freq)
 void TimeBaseAndMemory::overWriteMemoryLength(int samples)
 {
     config->memPolicy = MemoryPolicy::OVERWRITE;
-    int tmpMaxSamples = maxMemorySize / config->numberOfChannels / (config->ADCresolution>8?2:1);
-    config->dataLength = fmin(samples,tmpMaxSamples);
+    requestedLength = qMax(1, samples);
+    config->dataLength = qMin(requestedLength, maxSamples());
     config->timeBase = (qreal)config->dataLength/totalnumOfDiv/config->requestedSamplingRate;
     emit updateMemorySamplesLength(config->dataLength);
 }
@@ -89,13 +99,14 @@ void TimeBaseAndMemory::handleMemoryPolicy(){
         break;
     case MemoryPolicy::LONG:
     case MemoryPolicy::ZOOM:
-        tmpMemLen = maxMemorySize / config->numberOfChannels / (config->ADCresolution>8?2:1);
+        tmpMemLen = maxSamples();
         break;
     case MemoryPolicy::OVERWRITE:
-        tmpMemLen = config->dataLength; //do nothing
+        tmpMemLen = requestedLength;
         break;
     }
 
+    tmpMemLen = qMin(tmpMemLen, maxSamples());
     if(tmpMemLen != config->dataLength){
         config->dataLength = tmpMemLen;
         emit updateMemorySamplesLength(config->dataLength);

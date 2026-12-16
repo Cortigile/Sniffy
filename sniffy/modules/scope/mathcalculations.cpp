@@ -1,4 +1,5 @@
 #include "mathcalculations.h"
+#include "scopedefs.h"
 
 #include <QTimer>
 
@@ -88,22 +89,18 @@ void MathCalculations::run()
 
 int MathCalculations::calcSymbolic(QVector<QVector<QPointF> > inData, QVector<QPointF>  &outData,QString expression){
     QVector<QPointF>  tmpData;
-    int variableCount = inData.length()+1;
-    double t,a,b,c,d;
+    static constexpr const char *names[MAX_SCOPE_CHANNELS] = {"a","b","c","d","ch5","ch6","ch7","ch8"};
+    double t, values[MAX_SCOPE_CHANNELS] = {};
 
-    if(variableCount<2){
+    if(inData.isEmpty() || inData.size() > MAX_SCOPE_CHANNELS){
         return -1;
     }
 
     std::vector<te_variable> vars;
-    vars.reserve(static_cast<size_t>(variableCount));
-    if(variableCount>=2){
-        vars.push_back(te_variable{"t", &t, TE_VARIABLE, nullptr});
-        vars.push_back(te_variable{"a", &a, TE_VARIABLE, nullptr});
-    }
-    if(variableCount>=3) vars.push_back(te_variable{"b", &b, TE_VARIABLE, nullptr});
-    if(variableCount>=4) vars.push_back(te_variable{"c", &c, TE_VARIABLE, nullptr});
-    if(variableCount>=5) vars.push_back(te_variable{"d", &d, TE_VARIABLE, nullptr});
+    vars.push_back(te_variable{"t", &t, TE_VARIABLE, nullptr});
+    for (int ch = 0; ch < inData.size(); ++ch)
+        if (!inData[ch].isEmpty())
+            vars.push_back(te_variable{names[ch], &values[ch], TE_VARIABLE, nullptr});
 
     std::string ex = expression.toStdString();
     const char *expChar = ex.data();
@@ -117,13 +114,9 @@ int MathCalculations::calcSymbolic(QVector<QVector<QPointF> > inData, QVector<QP
     }
 
     for (int i = 0;i<inData[0].length();i++) {
-        if(variableCount>=2){
-            t = inData[0][i].x();
-            a = inData[0][i].y();
-        }
-        if(variableCount>=3)b = inData[1][i].y();
-        if(variableCount>=4)c = inData[2][i].y();
-        if(variableCount>=5)d = inData[3][i].y();
+        t = inData[0][i].x();
+        for (int ch = 0; ch < inData.size(); ++ch)
+            if (!inData[ch].isEmpty()) values[ch] = inData[ch][i].y();
 
         tmpData.append(QPointF(inData[0][i].x(),te_eval(n)));
     }

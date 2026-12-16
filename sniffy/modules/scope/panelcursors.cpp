@@ -1,4 +1,5 @@
 #include "panelcursors.h"
+#include "channelbuttons.h"
 
 PanelCursors::PanelCursors(QVBoxLayout *destination, QWidget *parent)
 {
@@ -14,19 +15,9 @@ PanelCursors::PanelCursors(QVBoxLayout *destination, QWidget *parent)
     destination->addWidget(new WidgetSeparator(parent,""));
 
 
-    channelButtons = new WidgetButtons(parent,5,ButtonTypes::RADIO,"");
+    channelButtons = scopeChannelButtons(parent, {}, "Math/FFT");
     channelButtons->setObjectName("cursorChannSelection");
     destination->addWidget(channelButtons);
-    channelButtons->setText("CH1",0);
-    channelButtons->setColor(Graphics::getChannelColor(0),0);
-    channelButtons->setText("CH2",1);
-    channelButtons->setColor(Graphics::getChannelColor(1),1);
-    channelButtons->setText("CH3",2);
-    channelButtons->setColor(Graphics::getChannelColor(2),2);
-    channelButtons->setText("CH4",3);
-    channelButtons->setColor(Graphics::getChannelColor(3),3);
-    channelButtons->setText("Math/FFT",4);
-    channelButtons->setColor(Graphics::getChannelColor(4),4);
     channelButtons->setEnabled(false);
 
     cursorHorADial = new WidgetDialRange(parent ,"Cursor A");
@@ -124,7 +115,7 @@ void PanelCursors::ValidatePanelGUI(int type, bool fftSelected)
 
     }else if(type == 1){  //horizontal
         channelButtons->setEnabled(true);
-        if(channelButtons->getSelectedIndex() == 4 && fftSelected){
+        if(channelButtons->getSelectedIndex() == MATH_CHANNEL_INDEX && fftSelected){
             cursorFFTHorADial->show();
             cursorFFTHorBDial->show();
             cursorFFTHorADial->setColor(Graphics::getChannelColor(channel));
@@ -150,7 +141,7 @@ void PanelCursors::ValidatePanelGUI(int type, bool fftSelected)
         cursorHorBDial->hide();
         cursorFFTHorADial->hide();
         cursorFFTHorBDial->hide();
-        if(channelButtons->getSelectedIndex() == 4 && fftSelected){
+        if(channelButtons->getSelectedIndex() == MATH_CHANNEL_INDEX && fftSelected){
             cursorVerADial->hide();
             cursorVerBDial->hide();
             cursorFFTVerADial->show();

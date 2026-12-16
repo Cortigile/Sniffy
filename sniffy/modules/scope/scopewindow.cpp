@@ -69,7 +69,7 @@ ScopeWindow::ScopeWindow(ScopeConfig *config, QWidget *parent) :
     historyNavigation->setEnabledButton(false, 1);
     ui->horizontalLayout_top->addWidget(historyNavigation);
 
-    chart = new widgetChart(ui->widget_chart, 5);
+    chart = new widgetChart(ui->widget_chart, TOTAL_SCOPE_TRACES);
     chart->setRange(-0.1, 0.1, CHART_MIN_Y, CHART_MAX_Y);
     chart->enableLocalMouseEvents(EventSelection::ALL);
     chart->hideAxislabels();
@@ -78,7 +78,7 @@ ScopeWindow::ScopeWindow(ScopeConfig *config, QWidget *parent) :
     chart->setMargins(0,0,0,0);
     chart->setGridDensity(DEFAULT_CHART_DIV+1,9);
 
-    chartFFT = new widgetChart(ui->widget_chart, 5);
+    chartFFT = new widgetChart(ui->widget_chart, TOTAL_SCOPE_TRACES);
     chartFFT->setRange(0, 50000, 0, 8);
     chartFFT->setDataMinMax(0,50000);
     chartFFT->enableLocalMouseEvents(EventSelection::ALL);
@@ -167,6 +167,13 @@ ScopeWindow::ScopeWindow(ScopeConfig *config, QWidget *parent) :
 
     // ********************* create panel Advanced ****************
     panelAdvanced = new PanelAdvanced(tabs->getLayout(4),tabs);
+    connect(panelAdvanced->extraChannels, &WidgetSwitch::clicked, this, [this](int enabled) {
+        if (!inputSpec || inputSpec->extraInputs.isEmpty()) return;
+        for (auto *selector : panelAdvanced->pinSelectors) selector->setVisible(enabled);
+        setNumChannels(inputSpec->maxADCChannels * (enabled ? 2 : 1));
+        setMappingPending(false);
+        channelEnableCallback(enabledChannelMask());
+    });
     connect(panelAdvanced->resolutionButtons,&WidgetButtons::clicked,this,&ScopeWindow::resolutionChangedCallback);
     connect(panelAdvanced->samplingFrequencyInput,&WidgetTextInput::numberChanged,this,&ScopeWindow::SamplingFreqCustomInputCallback);
     connect(panelAdvanced->dataLengthInput,&WidgetTextInput::numberChanged,this,&ScopeWindow::memoryCustomLengthCallback);
@@ -279,12 +286,9 @@ void ScopeWindow::paintTraces(const QVector<QVector<QPointF>> &dataSeries, const
         return;
     }
 
-    //paint math
-    paintMath(mathSeries);
-
     //paint data traces
     for (int i = 0; i < dataSeries.length(); i++) {
-        if(!panelSet->buttonsChannelEnable->isChecked(i)) continue;
+        if(!panelSet->buttonsChannelEnable->isChecked(i) || dataSeries[i].isEmpty()) continue;
         // Only real hardware channels here; math trace handled separately
         if(i >= MAX_SCOPE_CHANNELS) continue;
         Q_ASSERT(i < transformCache.size());
@@ -479,7 +483,37 @@ void ScopeWindow::triggerModeCallback(int index){
 
 
 void ScopeWindow::channelEnableCallback(int buttonStatus){
-    // buttonStatus bit mask expected: bit0..bit3 for channels 0..3
+    if (numChannels > 0) buttonStatus &= (1 << numChannels) - 1;
+    if (!buttonStatus) {
+        panelSet->buttonsChannelEnable->setChecked(true, 0);
+        buttonStatus = 1;
+    }
+    if (inputSpec && !inputSpec->extraInputs.isEmpty()) {
+        QSet<int> used;
+        const auto inputs = selectedExtraInputs();
+        QString error;
+        for (int i = 0; i < inputs.size(); ++i) {
+            if (!(buttonStatus & (1 << (inputSpec->maxADCChannels + i)))) continue;
+            if (used.contains(inputs[i].gpio))
+                error = tr("Pin %1 is already selected. Choose another pin.").arg(inputs[i].name());
+            else if (pinConflict)
+                error = pinConflict(inputs[i]);
+            if (!error.isEmpty()) break;
+            used.insert(inputs[i].gpio);
+        }
+        if (!error.isEmpty()) {
+            for (int i = 0; i < MAX_SCOPE_CHANNELS; ++i)
+                panelSet->buttonsChannelEnable->setChecked(lastMask & (1 << i), i);
+            for (int i = 0; i < lastSelectors.size(); ++i)
+                panelAdvanced->pinSelectors[i]->setSelected(lastSelectors[i], true);
+            setMappingPending(false, error);
+            return;
+        }
+        lastMask = buttonStatus;
+        for (int i = 0; i < lastSelectors.size(); ++i)
+            lastSelectors[i] = panelAdvanced->pinSelectors[i]->getSelectedIndex();
+        setMappingPending(false);
+    }
     emit channelEnableChanged(buttonStatus);
     validateAndApplyTriggerChannel(buttonStatus);
     updateTriggerChannelButtons(buttonStatus);
@@ -650,7 +684,7 @@ void ScopeWindow::updateCursorReadings()
     qreal curA, curB;
     const bool fftSelected = config->FFTenabled &&
                              panelMath->mathType->getSelectedIndex() == 3 &&
-                             config->cursorChannelIndex == 4;
+                             config->cursorChannelIndex == MATH_CHANNEL_INDEX;
     if(config->cursorsActiveIndex == 2){
         labelInfoPanel->hideCursorReadingsHor();
         if(fftSelected){
@@ -711,7 +745,7 @@ void ScopeWindow::setHorizontalCursors(int channelIndex){
     qreal value;
     const bool fftSelected = config->FFTenabled &&
                              panelMath->mathType->getSelectedIndex() == 3 &&
-                             channelIndex == 4;
+                             channelIndex == MATH_CHANNEL_INDEX;
     if(fftSelected){
         value = panelCursors->cursorFFTHorADial->getRealValue();
         chartFFT->setHorizontalCursor(channelIndex, value, Cursor::CURSOR_A);
@@ -746,7 +780,7 @@ void ScopeWindow::setVerticalCursors(int channelIndex)
 {
     const bool fftSelected = config->FFTenabled &&
                              panelMath->mathType->getSelectedIndex() == 3 &&
-                             channelIndex == 4;
+                             channelIndex == MATH_CHANNEL_INDEX;
     if(fftSelected){
         chartFFT->setVerticalCursor(channelIndex,panelCursors->cursorFFTVerADial->getRealValue(),Cursor::CURSOR_A);
         chartFFT->setVerticalCursor(channelIndex,panelCursors->cursorFFTVerBDial->getRealValue(),Cursor::CURSOR_B);
@@ -889,16 +923,80 @@ void ScopeWindow::setAcquisitionRunning(ScopeTriggerMode mode)
     panelSet->buttonsTriggerMode->setColor(index == 0 ? Graphics::palette().running : Graphics::palette().warning, 0);
 }
 
+void ScopeWindow::configureInputs(const ScopeSpec *spec)
+{
+    inputSpec = spec;
+    panelAdvanced->extraChannels->setLeft(true);
+    panelAdvanced->extraChannels->setVisible(!spec->extraInputs.isEmpty());
+    qDeleteAll(panelAdvanced->pinSelectors);
+    panelAdvanced->pinSelectors.clear();
+    lastSelectors.clear();
+    QSet<int> assigned;
+    for (int group = 0; group < spec->extraInputs.size(); ++group) {
+        const auto &options = spec->extraInputs[group];
+        const QString label = tr("CH%1 (with CH%2)").arg(spec->maxADCChannels + group + 1).arg(group + 1);
+        auto *selector = new WidgetSelection(this, label);
+        selector->setObjectName({});
+        selector->setAccessibleName(label);
+        int initial = -1;
+        for (const auto &option : options) {
+            if (initial < 0 && !assigned.contains(option.gpio)) initial = selector->count();
+            selector->addOption(option.name(), option.selector);
+        }
+        initial = qMax(initial, 0);
+        assigned.insert(options[initial].gpio);
+        selector->setSelected(initial, true);
+        lastSelectors.append(initial);
+        panelAdvanced->pinLayout->addWidget(selector);
+        panelAdvanced->pinSelectors.append(selector);
+        selector->hide();
+        connect(selector, &WidgetSelection::selectedIndexChanged, this, [this] {
+            channelEnableCallback(enabledChannelMask());
+        });
+    }
+    setNumChannels(spec->maxADCChannels);
+    lastMask = enabledChannelMask();
+    setMappingPending(false);
+}
+
+QList<ScopeInput> ScopeWindow::selectedExtraInputs() const
+{
+    QList<ScopeInput> inputs;
+    if (!inputSpec || !panelAdvanced->extraChannels->isCheckedRight()) return inputs;
+    for (int i = 0; i < panelAdvanced->pinSelectors.size(); ++i)
+        inputs.append(inputSpec->extraInputs.at(i).at(panelAdvanced->pinSelectors[i]->getSelectedIndex()));
+    return inputs;
+}
+
+void ScopeWindow::setMappingPending(bool pending, const QString &error)
+{
+    panelAdvanced->extraChannels->setEnabled(!pending);
+    for (auto *selector : panelAdvanced->pinSelectors) selector->setEnabled(!pending);
+    panelSet->buttonsChannelEnable->setEnabled(!pending);
+    panelSet->buttonsTriggerMode->setEnabled(!pending);
+    panelSet->buttonsTriggerChannel->setEnabled(!pending);
+    panelAdvanced->resolutionButtons->setEnabled(!pending);
+    panelAdvanced->historyButtons->setEnabled(!pending);
+    panelAdvanced->scanInfo->setVisible(!error.isEmpty() || panelAdvanced->extraChannels->isCheckedRight());
+    if (!error.isEmpty()) panelAdvanced->scanInfo->setValue(error);
+    //else if (inputSpec && panelAdvanced->extraChannels->isCheckedRight())
+    //    panelAdvanced->scanInfo->setValue(tr("Each tick: original inputs, then extras. Paired limits: %1 SPS (12 bit), %2 SPS (8 bit).")
+    //        .arg(inputSpec->pairedRate12).arg(inputSpec->pairedRate8));
+}
+
 void ScopeWindow::setNumChannels(int channels){
     bool tmp;
     for (int i = 0; i< MAX_SCOPE_CHANNELS; i++) {
         if(channels <= i) tmp = true;
         else tmp = false;
         panelSet->buttonsChannelEnable->setButtonHidden(tmp,i);
+        if (tmp) panelSet->buttonsChannelEnable->setChecked(false, i);
         panelSet->buttonsChannelVertical->setButtonHidden(tmp,i);
         panelSet->buttonsTriggerChannel->setButtonHidden(tmp,i);
         panelCursors->channelButtons->setButtonHidden(tmp,i);
         panelMath->btnChannelFFTSel->setButtonHidden(tmp,i);
+        panelMath->btnChannelASel->setButtonHidden(tmp,i);
+        panelMath->btnChannelBSel->setButtonHidden(tmp,i);
         panelMeas->channelButtons->setButtonHidden(tmp,i);
         panelMeas->channelButtonPhaseA->setButtonHidden(tmp,i);
         panelMeas->channelButtonPhaseB->setButtonHidden(tmp,i);
@@ -908,9 +1006,28 @@ void ScopeWindow::setNumChannels(int channels){
     }
 
     numChannels = channels;
-    
-    if (channels > 0) panelAdvanced->channelXButtons->setChecked(true, 0);
-    if (channels > 1) panelAdvanced->channelYButtons->setChecked(true, 1);
+    if (channels < 1) return;
+    if (!enabledChannelMask()) panelSet->buttonsChannelEnable->setChecked(true, 0);
+    // Pre-SCP2 layouts saved Math as button 4 in addition to the configuration.
+    if (config->selectedChannelIndexVertical == MATH_CHANNEL_INDEX && panelSet->buttonsChannelVertical->isChecked(4))
+        panelSet->buttonsChannelVertical->setChecked(true, MATH_CHANNEL_INDEX);
+    if (config->cursorChannelIndex == MATH_CHANNEL_INDEX && panelCursors->channelButtons->isChecked(4))
+        panelCursors->channelButtons->setChecked(true, MATH_CHANNEL_INDEX);
+    for (auto *buttons : {panelSet->buttonsChannelVertical, panelCursors->channelButtons,
+                          panelMeas->channelButtons, panelMeas->channelButtonPhaseA,
+                          panelMeas->channelButtonPhaseB, panelMath->btnChannelASel,
+                          panelMath->btnChannelBSel, panelMath->btnChannelFFTSel}) {
+        const int selected = buttons->getSelectedIndex();
+        if (selected >= channels && selected != MATH_CHANNEL_INDEX) {
+            buttons->setChecked(true, 0);
+            if (buttons != panelMath->btnChannelFFTSel || config->FFTenabled)
+                buttons->clickedInternal(0);
+        }
+    }
+    if (xyChannelX >= channels) xyChannelX = 0;
+    if (xyChannelY >= channels) xyChannelY = channels > 1 ? 1 : 0;
+    panelAdvanced->channelXButtons->setChecked(true, xyChannelX);
+    panelAdvanced->channelYButtons->setChecked(true, xyChannelY);
     
     if (channels < 2) {
         panelAdvanced->modeButtons->setEnabled(false);
