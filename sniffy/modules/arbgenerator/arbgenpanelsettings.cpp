@@ -215,16 +215,16 @@ void ArbGenPanelSettings::createSweepControls(QWidget *parent)
         channelLayout->addWidget(new WidgetSeparator(sweepChannelArea[i], "CH" + channelName + " sweep"));
         layout->addWidget(sweepChannelArea[i]);
 
-        if (i == 1) {
-            buttonSweepSyncWithCH1 = new WidgetButtons(sweepChannelArea[i], 2, ButtonTypes::RADIO,
-                                                      "Sync with CH1", 0);
-            buttonSweepSyncWithCH1->setObjectName("arbGenSweepSyncCH2");
-            buttonSweepSyncWithCH1->setText("Off", 0);
-            buttonSweepSyncWithCH1->setText("On", 1);
-            buttonSweepSyncWithCH1->setToolTip("Follow CH1 frequency and sweep, keeping the configured phase offset.");
-            channelLayout->addWidget(buttonSweepSyncWithCH1);
-            connect(buttonSweepSyncWithCH1, &WidgetButtons::clicked, this, [this](int index) {
-                setChannelFrequencySync(1, index == 1);
+        if (i > 0) {
+            auto *sync = new WidgetButtons(sweepChannelArea[i], 2, ButtonTypes::RADIO, "Sync with CH1", 0);
+            buttonSweepSyncWithCH1[i] = sync;
+            sync->setObjectName("arbGenSweepSyncCH" + channelName);
+            sync->setText("Off", 0);
+            sync->setText("On", 1);
+            sync->setToolTip("Follow CH1 frequency and sweep, keeping the configured phase offset.");
+            channelLayout->addWidget(sync);
+            connect(sync, &WidgetButtons::clicked, this, [this, i](int index) {
+                setChannelFrequencySync(i, index == 1);
             });
         }
 
@@ -459,8 +459,8 @@ void ArbGenPanelSettings::syncWithCH1Callback(int clicked, int channel)
         channelSyncWithCH1[channel] = true;
         copyFreq(0,channel);
     }
-    if (channel == 1)
-        buttonSweepSyncWithCH1->restoreGeometry(clicked == 0 ? "1" : "2");
+    if (channel > 0 && channel < MAX_SWEEP_CHANNELS_NUM)
+        buttonSweepSyncWithCH1[channel]->restoreGeometry(clicked == 0 ? "1" : "2");
     updateSweepControls();
     if (clicked == 0)
         prepareSweepFrequencies(channel);

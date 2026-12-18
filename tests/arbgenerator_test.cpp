@@ -1,6 +1,7 @@
 #include <QtTest>
 #include <QTabWidget>
 #include "modules/arbgenerator/arbgenerator.h"
+#include "modules/voltagesource/voltagesource.h"
 #include "communication/comms.h"
 
 class TestArbGenerator : public ArbGenerator
@@ -179,13 +180,13 @@ private slots:
         }
         configureSweep(*settings, 0, 100, 1000);
         configureSweep(*settings, 1, 200, 2000, 0.2f, 1, 1);
-        settings->buttonSweepSyncWithCH1->clickedInternal(1);
+        settings->buttonSweepSyncWithCH1[1]->clickedInternal(1);
         QVERIFY(settings->swSyncWithCH1[1]->isCheckedRight());
         QVERIFY(settings->channelSyncWithCH1[1]);
         QVERIFY(!settings->dialFreqSweepMin[1]->isEnabled());
         QCOMPARE(settings->dialFreqCh[1]->getRealValue(), settings->dialFreqCh[0]->getRealValue());
         QMetaObject::invokeMethod(settings->swSyncWithCH1[1], "setLeft", Qt::DirectConnection);
-        QCOMPARE(settings->buttonSweepSyncWithCH1->getSelectedIndex(), 0);
+        QCOMPARE(settings->buttonSweepSyncWithCH1[1]->getSelectedIndex(), 0);
         QVERIFY(settings->dialFreqSweepMin[1]->isEnabled());
         QCOMPARE(settings->dialFreqSweepMin[1]->getRealValue(), 200.0f);
         QCOMPARE(settings->dialFreqSweepMax[1]->getRealValue(), 2000.0f);
@@ -232,7 +233,7 @@ private slots:
         QVERIFY(advance(*ch1));
         QCOMPARE(window.getFrequency(0), 30.0);
 
-        settings->buttonSweepSyncWithCH1->clickedInternal(1);
+        settings->buttonSweepSyncWithCH1[1]->clickedInternal(1);
         QVERIFY(!ch2->isActive());
         QVERIFY(advance(*ch1));
         QCOMPARE(window.getFrequency(0), window.getFrequency(1));
@@ -246,7 +247,7 @@ private slots:
         settings->buttonSWSweepEnable[0]->clickedInternal(1);
         QVERIFY(ch1->isActive());
         QVERIFY(!ch2->isActive());
-        settings->buttonSweepSyncWithCH1->clickedInternal(0);
+        settings->buttonSweepSyncWithCH1[1]->clickedInternal(0);
         QVERIFY(ch2->isActive());
         settings->buttonSWSweepEnable[0]->clickedInternal(0);
         QVERIFY(!ch1->isActive());
@@ -323,6 +324,121 @@ private slots:
         QCOMPARE(tabs->currentIndex(), MAX_ARB_CHANNELS_NUM);
         QVERIFY(settings->channelSyncWithCH1[1]);
         QVERIFY(!settings->dialFreqSweepMin[1]->isEnabled());
+        delete window;
+    }
+
+    void threeChannelUploadAndFrequencyUpdates()
+    {
+        Comms communication;
+        QObject::disconnect(&communication, &Comms::dataWrite, nullptr, nullptr);
+        QSignalSpy writes(&communication, &Comms::dataWrite);
+        Commands commands;
+        TestArbGenerator module(&commands);
+        WidgetControlModule control;
+        control.setStatus(ModuleStatus::STOP);
+        module.setModuleControlWidget(&control);
+        module.setComms(&communication);
+        QByteArray config = Commands::CONFIG;
+        QDataStream out(&config, QIODevice::Append);
+        for (int value : {0, 8400000, 168000000, 10000, 12, 3, 0, 3300, 3300})
+            out << value;
+        out.writeRawData("A2__D13_D12_", 12);
+        out << quint32(0x70) << quint32(0) << quint32(0) << quint32(0);
+        module.parseData(config);
+        auto *window = qobject_cast<ArbGeneratorWindow *>(module.getWidget());
+        window->restoreGUIAfterStartup();
+        auto *settings = window->findChild<ArbGenPanelSettings *>();
+        settings->buttonsEnable->clickedInternal(2);
+        QCOMPARE(window->getNumChannelsEnabled(), 3);
+        settings->buttonsMemory->clickedInternal(1);
+        settings->dialFreqCh[2]->setRealValue(1500);
+        writes.clear();
+        settings->buttonsGenerate->clickedInternal(0);
+        QCOMPARE(window->getGeneratorDACData()->at(2).size(), 1666);
+        QCOMPARE(writes.at(2).first().toByteArray(), QByteArray("GENS:LCH3 \x82\x06\0\0;", 15));
+        QCOMPARE(writes.at(3).first().toByteArray(), "GENS:CHAN:3CH_;");
+        const int blocks = (1666 + SEND_BLOCK_SIZE - 1) / SEND_BLOCK_SIZE;
+        for (int channel = 1; channel <= 3; ++channel) {
+            for (int block = 0; block < blocks; ++block) {
+                const auto header = writes.at(writes.size() - 2).first().toByteArray();
+                QCOMPARE(header.size(), 5);
+                QCOMPARE(quint8(header[3]), channel);
+                QCOMPARE(qFromBigEndian<quint16>(header.constData()), block * SEND_BLOCK_SIZE);
+                module.parseData(Commands::CMD_GEN_NEXT);
+            }
+        }
+        QCOMPARE(writes.last().first().toByteArray(), "GENS:STRT;");
+        module.parseData(Commands::CMD_GEN_OK);
+        writes.clear();
+        settings->dialFreqCh[2]->setRealValue(1200);
+        const auto rates = samplingWrites(writes);
+        QCOMPARE(rates.size(), 3);
+        QCOMPARE(qFromLittleEndian<quint32>(rates.last()), quint32((1200 * 1666 << 8) | 3));
+        settings->buttonSweepSyncWithCH1[2]->clickedInternal(1);
+        QCOMPARE(window->getFrequency(2), window->getFrequency(0));
+        window->setGeneratorStopped();
+        settings->buttonsEnable->clickedInternal(1);
+        writes.clear();
+        settings->buttonsGenerate->clickedInternal(0);
+        QCOMPARE(writes.first().first().toByteArray(), "GENS:CHAN:2CH_;");
+        QCOMPARE(window->getGeneratorDACData()->at(1).size(), 2500);
+        delete window;
+    }
+
+    void reopenAfterThreeChannelUpload()
+    {
+        Comms communication;
+        QObject::disconnect(&communication, &Comms::dataWrite, nullptr, nullptr);
+        QSignalSpy writes(&communication, &Comms::dataWrite);
+        GenCommons generator(Commands::SIGNAL_GENERATOR, &communication, 8400000);
+        QList<QList<int>> samples{{1, 2}, {3, 4}, {5, 6}};
+        generator.setSignalToSend(&samples);
+        generator.generatorDeinit();
+        generator.setGeneratorDACMode();
+        samples.removeLast();
+        writes.clear();
+        generator.setSignalToSend(&samples);
+        QVERIFY(writes.first().first().toByteArray().startsWith("GENS:LCH1 "));
+        QCOMPARE(writes.last().first().toByteArray(), "GENS:CHAN:2CH_;");
+    }
+
+    void voltageSourceFrames_data()
+    {
+        QTest::addColumn<int>("channels");
+        QTest::newRow("single") << 1;
+        QTest::newRow("legacy") << 2;
+        QTest::newRow("G474") << 3;
+    }
+
+    void voltageSourceFrames()
+    {
+        QFETCH(int, channels);
+        Comms communication;
+        QObject::disconnect(&communication, &Comms::dataWrite, nullptr, nullptr);
+        QSignalSpy writes(&communication, &Comms::dataWrite);
+        VoltageSource module;
+        WidgetControlModule control;
+        control.setStatus(ModuleStatus::STOP);
+        module.setModuleControlWidget(&control);
+        module.setComms(&communication);
+        QByteArray config = Commands::CONFIG;
+        QDataStream out(&config, QIODevice::Append);
+        for (int value : {0, 12, channels, 0, 3300, 3300, 3300})
+            out << value;
+        out.writeRawData("A2__D13_D12_", channels * 4);
+        out << quint32(0x70) << quint32(0) << quint32(0) << quint32(0);
+        module.parseData(config);
+        auto *window = qobject_cast<VoltageSourceWindow *>(module.getWidget());
+        writes.clear();
+        window->voltageChanged(1.65, 0);
+        window->voltageChanged(0.825, 1);
+        window->voltageChanged(1.65, 2);
+        QCOMPARE(writes.size(), channels);
+        QCOMPARE(writes.at(0).first().toByteArray(), QByteArray("VOUT:DAC_ \0\x08\0\0;", 15));
+        if (channels >= 2)
+            QCOMPARE(writes.at(1).first().toByteArray(), QByteArray("VOUT:DAC_ \0\x08\0\x04;", 15));
+        if (channels == 3)
+            QCOMPARE(writes.at(2).first().toByteArray(), QByteArray("VOUT:DAC3 \0\x08\0\0;", 15));
         delete window;
     }
 

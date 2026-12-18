@@ -37,6 +37,7 @@ void GenCommons::setGeneratorPWMMode()
 void GenCommons::generatorDeinit()
 {
     comm->write(prefix,cmd->DEINIT);
+    numChannelsUsed = 0;
 }
 
 void GenCommons::setDataLength(int channel, int length)
@@ -45,6 +46,8 @@ void GenCommons::setDataLength(int channel, int length)
         comm->write(prefix,cmd->DATA_LENGTH_CH1,length);
     }else if(channel==1){
         comm->write(prefix,cmd->DATA_LENGTH_CH2,length);
+    }else if(channel==2){
+        comm->write(prefix,cmd->DATA_LENGTH_CH3,length);
     }else{
         qDebug () << "More channels not yet implemented";
     }
@@ -56,6 +59,8 @@ void GenCommons::setNumChannels(int numChannels)
         comm->write(prefix,cmd->CHANNELS,cmd->CHANNELS_1);
     }else if(numChannels==2){
         comm->write(prefix,cmd->CHANNELS,cmd->CHANNELS_2);
+    }else if(numChannels==3){
+        comm->write(prefix,cmd->CHANNELS,cmd->CHANNELS_3);
     }else{
         qDebug () << "More channels not yet implemented";
     }
@@ -104,25 +109,23 @@ int GenCommons::getSignaLength(int channelIndex)
 /* Multiple channels */
 void GenCommons::setSignalToSend(QList<QList<int>> *data)
 {
+    const int previousChannels = numChannelsUsed;
     generatorData = *data;
     numChannelsUsed = generatorData.length();
     totalToSend = totalSent = 0;
     allSent = false;
 
-    //Memory demand (#Chan * length) has to be reduced first
-    if (numChannelsUsed > 1) {
-        for(int i = 0;i<numChannelsUsed;i++){
-            signalLengths[i] = generatorData[i].length();
-            setDataLength(i, signalLengths[i]);
-            totalToSend +=  signalLengths[i];
-        }
+    // Free the old partitions before growing waveforms, or shrink them before adding channels.
+    const bool countFirst = numChannelsUsed == 1 || numChannelsUsed < previousChannels;
+    if (countFirst)
         setNumChannels(numChannelsUsed);
-    }else{
-        setNumChannels(numChannelsUsed);
-        signalLengths[0] = generatorData[0].length();
-        setDataLength(0,signalLengths[0]);
-        totalToSend =  signalLengths[0];
+    for (int i = 0; i < numChannelsUsed; ++i) {
+        signalLengths[i] = generatorData[i].length();
+        setDataLength(i, signalLengths[i]);
+        totalToSend += signalLengths[i];
     }
+    if (!countFirst)
+        setNumChannels(numChannelsUsed);
 
     lengthToSend = signalLengths[0];
     lengthSent = memoryIndex = actualSend = 0;
@@ -156,12 +159,12 @@ void GenCommons::setSignalToSend(QList<quint8> *data)
 void GenCommons::sendNext()
 {
     if (lengthToSend == 0){
-        if (sendingChannel == 1 && numChannelsUsed == 2) {
-            lengthToSend = generatorData[1].length();
+        if (sendingChannel < numChannelsUsed) {
+            lengthToSend = signalLengths[sendingChannel];
             lengthSent = 0;
             memoryIndex = 0;
             actualSend = 0;
-            sendingChannel = 2;
+            ++sendingChannel;
             sendNextBlock();
         }else if (sendingChannel == numChannelsUsed) {
             allSent = true;

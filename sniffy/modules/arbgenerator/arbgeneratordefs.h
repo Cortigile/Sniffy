@@ -2,7 +2,7 @@
 #define ARBGENERATORDEFS_H
 
 #define MAX_ARB_CHANNELS_NUM 4
-#define MAX_SWEEP_CHANNELS_NUM 2
+#define MAX_SWEEP_CHANNELS_NUM 3
 
 enum class SweepScale
 {

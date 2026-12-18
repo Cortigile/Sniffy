@@ -122,6 +122,9 @@ and ST-Link DLL directories on `PATH` on Windows. The offscreen tests cover line
 and exponential saw/up-down sweep values, endpoints and per-leg timing, independent
 channel updates, CH1-master synchronization, the shared firmware sampling-frequency
 command, timer shutdown, vertical Sweep-tab layout, and saved-session compatibility.
+The three-channel DAC fixture checks a full 1,666-sample upload per channel,
+independent CH3 rate updates, CH1 sync, and switching back to two channels.
+Voltage-source fixtures check the legacy packed pair and optional `VOUT:DAC3` frame.
 No connected board is required. Actual phase stability and DAC/PWM timing still
 require hardware measurements.
 

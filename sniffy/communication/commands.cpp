@@ -49,6 +49,7 @@ const QByteArray Commands::DATA_LENGTH = "LENG";  //number of samples
 
 const QByteArray Commands::DATA_LENGTH_CH1 = "LCH1";
 const QByteArray Commands::DATA_LENGTH_CH2 = "LCH2";
+const QByteArray Commands::DATA_LENGTH_CH3 = "LCH3";
 
 const QByteArray Commands::SAMPLING_FREQ = "FREQ";
 
@@ -145,10 +146,12 @@ const QByteArray Commands::CMD_GET_PWM_CONFIG = "PCF?";
 const QByteArray Commands::CMD_GEN_PWM_FREQ_CH1 = "GFR1";
 const QByteArray Commands::CMD_GEN_PWM_FREQ_CH2	= "GFR2";
 const QByteArray Commands::CMD_GEN_DAC_VAL = "DAC_";
+const QByteArray Commands::CMD_GEN_DAC_VAL_CH3 = "DAC3";
 const QByteArray Commands::CMD_GEN_PWM_REAL_FREQ_CH1 = "GPR1";
 const QByteArray Commands::CMD_GEN_PWM_REAL_FREQ_CH2 = "GPR2";
 const QByteArray Commands::CMD_GEN_SIGNAL_REAL_SAMPLING_FREQ_CH1 = "GSR1";
 const QByteArray Commands::CMD_GEN_SIGNAL_REAL_SAMPLING_FREQ_CH2 = "GSR2";
+const QByteArray Commands::CMD_GEN_SIGNAL_REAL_SAMPLING_FREQ_CH3 = "GSR3";
 
 /************************ COUNTER ***********************/
 // Counter complete deinit

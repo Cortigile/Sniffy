@@ -54,6 +54,7 @@ public:
 
     static const QByteArray DATA_LENGTH_CH1;
     static const QByteArray DATA_LENGTH_CH2;
+    static const QByteArray DATA_LENGTH_CH3;
 
     static const QByteArray SAMPLING_FREQ;
 
@@ -155,10 +156,12 @@ public:
     static const QByteArray CMD_GEN_PWM_FREQ_CH1;
     static const QByteArray CMD_GEN_PWM_FREQ_CH2;
     static const QByteArray CMD_GEN_DAC_VAL;
+    static const QByteArray CMD_GEN_DAC_VAL_CH3;
     static const QByteArray CMD_GEN_PWM_REAL_FREQ_CH1;
     static const QByteArray CMD_GEN_PWM_REAL_FREQ_CH2;
     static const QByteArray CMD_GEN_SIGNAL_REAL_SAMPLING_FREQ_CH1;
     static const QByteArray CMD_GEN_SIGNAL_REAL_SAMPLING_FREQ_CH2;
+    static const QByteArray CMD_GEN_SIGNAL_REAL_SAMPLING_FREQ_CH3;
 
     // Pattern generator: protocol helpers
     // I2C pin open-drain setup command

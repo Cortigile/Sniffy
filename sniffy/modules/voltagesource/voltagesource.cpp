@@ -82,6 +82,9 @@ void VoltageSource::stopModule()
 
 void VoltageSource::voltageChangedCallback(qreal value, int channel)
 {
+    // Startup restores the hidden dials as well.
+    if (channel >= spec->maxDACChannels)
+        return;
     int tmpDAC = ((pow(2,spec->DACResolution))*(qreal)(value-spec->rangeMin))/(spec->rangeMax-spec->rangeMin) * spec->VddDefault/spec->AVddReal;
     if (tmpDAC>pow(2,spec->DACResolution)-1) tmpDAC = pow(2,spec->DACResolution)-1;
 
@@ -93,30 +96,17 @@ void VoltageSource::voltageChangedCallback(qreal value, int channel)
     // Provide raw voltage (value) to bar; bar will map using dial range only once.
     voltSourceWindow->setBarValue(value,channel);
 
-    sendDACVoltage();
+    if (channel == 2)
+        comm->write(cmd->VOLTAGE_SOURCE, cmd->CMD_GEN_DAC_VAL_CH3, DACData[channel]);
+    else
+        sendDACVoltage();
 
 }
 
 void VoltageSource::sendDACVoltage()
 {
-    comm->write(cmd->VOLTAGE_SOURCE+":"+cmd->CMD_GEN_DAC_VAL+ " ");
-    QByteArray tmpHeader;
-    QDataStream dataStreamHeader(&tmpHeader, QIODevice::WriteOnly);
-
-    // Current VOUT protocol frame carries exactly one 32-bit value = 2x uint16 DAC samples.
-    // If a board exposes fewer channels, pad with 0; if it exposes more, extra channels need
-    // a protocol extension on both GUI and firmware parser sides.
-    constexpr int kVoutProtocolChannels = 2;
-    const int activeChannels = qMin(spec->maxDACChannels, kVoutProtocolChannels);
-
-    for (int i = 0; i < kVoutProtocolChannels; ++i)
-    {
-        const int sampleValue = (i < activeChannels) ? DACData[i] : 0;
-        qint16 sample = qFromBigEndian<qint16>(sampleValue);
-        dataStreamHeader << sample;
-    }
-
-    comm->write(tmpHeader+";");
+    const int ch2 = spec->maxDACChannels > 1 ? DACData[1] : 0;
+    comm->write(cmd->VOLTAGE_SOURCE, cmd->CMD_GEN_DAC_VAL, DACData[0] | (ch2 << 16));
 }
 
 void VoltageSource::voltSourceStop()

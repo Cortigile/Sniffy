@@ -52,7 +52,7 @@ private:
     int memoryIndex;
     int actualSend;
     int sendingChannel;
-    int numChannelsUsed;
+    int numChannelsUsed = 0;
     int totalToSend;
     int totalSent;
     int signalLengths[MAX_ARB_CHANNELS_NUM] = {0};
