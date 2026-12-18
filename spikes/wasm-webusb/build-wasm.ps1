@@ -1,13 +1,13 @@
 # Builds the Sniffy WebAssembly target and serves it on http://127.0.0.1:8090/sniffy.html
 #
 # One-time setup (see WEB_BUILD.md):
-#   - emsdk 3.1.70 installed + activated   (Qt 6.9 requires exactly this Emscripten)
-#   - Qt 6.9.2 "wasm_singlethread" kit with the qtcharts module
-#   - a desktop Qt 6.9.2 kit as QT_HOST_PATH
+#   - emsdk 5.0.5 installed + activated    (Qt 6.12 requires exactly this Emscripten)
+#   - Qt 6.12.1 "wasm_singlethread" kit with the qtcharts module
+#   - a desktop Qt 6.12.1 kit as QT_HOST_PATH
 param(
     [string]$Emsdk = 'C:\wasm-dev\emsdk',
-    [string]$QtWasm = 'C:\wasm-dev\Qt\6.9.2\wasm_singlethread',
-    [string]$QtHost = 'C:/Qt/6.9.2/mingw_64',
+    [string]$QtWasm = 'C:\wasm-dev\Qt\6.12.1\wasm_singlethread',
+    [string]$QtHost = 'C:/Qt/6.12.1/mingw_64',
     [string]$BuildDir = 'C:\wasm-dev\build-sniffy',
     [switch]$Serve,
     [switch]$Package

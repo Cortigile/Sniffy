@@ -513,9 +513,10 @@ bool AppUpdateManager::prepareInstallerHandoff(const QString &installerPath, QSt
             timer->stop();
             timer->deleteLater();
             QFile failure(failurePath);
-            failure.open(QIODevice::ReadOnly);
-            failInstall(QStringLiteral("Update preparation failed: %1\nLog: %2")
-                            .arg(QString::fromUtf8(failure.readAll()).trimmed(), logPath));
+            const QString reason = failure.open(QIODevice::ReadOnly)
+                ? QString::fromUtf8(failure.readAll()).trimmed()
+                : failure.errorString();
+            failInstall(QStringLiteral("Update preparation failed: %1\nLog: %2").arg(reason, logPath));
         } else if (QFileInfo::exists(readyPath)) {
             timer->stop();
             timer->deleteLater();
@@ -523,9 +524,12 @@ bool AppUpdateManager::prepareInstallerHandoff(const QString &installerPath, QSt
         } else if (elapsed.elapsed() >= 10000) {
             timer->stop();
             timer->deleteLater();
+            // The helper checks for this marker and stops instead of installing over the running app.
             QFile cancel(cancelPath);
-            cancel.open(QIODevice::WriteOnly);
-            failInstall(QStringLiteral("The update helper did not become ready. Sniffy remains open. See %1 and the adjacent stderr log.").arg(logPath));
+            QString message = QStringLiteral("The update helper did not become ready. Sniffy remains open. See %1 and the adjacent stderr log.").arg(logPath);
+            if (!cancel.open(QIODevice::WriteOnly))
+                message += QStringLiteral("\nCould not cancel the update helper: %1").arg(cancel.errorString());
+            failInstall(message);
         }
     });
     timer->start(100);

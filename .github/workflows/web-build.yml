@@ -53,9 +53,9 @@ permissions:
   contents: read
 
 env:
-  QT_VERSION: '6.9.2'
-  # Qt 6.9 is built against this exact Emscripten version.
-  EMSDK_VERSION: '3.1.70'
+  QT_VERSION: '6.12.1'
+  # Qt 6.12 is built against this exact Emscripten version.
+  EMSDK_VERSION: '5.0.5'
 
 jobs:
   web_tests:
@@ -75,7 +75,7 @@ jobs:
 
   wasm:
     name: Build WebAssembly app
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - name: Checkout repository

@@ -76,7 +76,7 @@ The Thumb loader bytes and flash sequences follow stlink-org (BSD-3-Clause, see
 
 ## Build, test, run
 
-One-time setup: emsdk 3.1.70, Qt 6.9.2 `wasm_singlethread` with qtcharts, and desktop Qt 6.9.2 as
+One-time setup: emsdk 5.0.5, Qt 6.12.1 `wasm_singlethread` with qtcharts, and desktop Qt 6.12.1 as
 `QT_HOST_PATH` (paths are parameters of the script).
 
 ```powershell
@@ -116,7 +116,7 @@ WordPress root = the folder containing `wp-config.php`.
 ### CI/CD
 
 [`web-build.yml`](.github/workflows/web-build.yml) runs the Node startup and flasher tests, builds the Wasm app
-(Qt 6.9.2 `wasm_singlethread` + emsdk 3.1.70, installed by the workflow) and uploads the `sniffy-web-app`
+(Qt 6.12.1 `wasm_singlethread` + emsdk 5.0.5, installed by the workflow) and uploads the `sniffy-web-app`
 artifact (the build files, laid out like `<root>/app/`). It runs on PRs and pushes to `master`
 that touch `sniffy/**`, `tests/web/**` or the workflow, and can be started manually.
 

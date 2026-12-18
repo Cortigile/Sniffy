@@ -140,9 +140,10 @@ jobs:
         include:
           - os: windows-latest
             qt_arch: win64_mingw
-          # Build Linux artifacts on Jammy to avoid Debian t64 runtime dependency names
-          # that are not available on older Kubuntu releases.
-          - os: ubuntu-22.04
+          # Linux builds against the distribution Qt (6.10.2 on Ubuntu 26.04), which has the
+          # QTBUG-132277 HTTP/2 fix. The .deb depends on 26.04 (t64) package names and versions,
+          # so it installs on Ubuntu 26.04 or newer.
+          - os: ubuntu-26.04
             qt_arch: linux_gcc_64
 
     steps:
@@ -153,20 +154,25 @@ jobs:
 
       - name: Install Qt (Windows)
         if: runner.os == 'Windows'
-        uses: jurplel/install-qt-action@v3
+        uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.0'
+          # Qt 6.12 LTS. Keep >= 6.8.2: older Qt breaks HTTP/2 downloads behind Cloudflare (QTBUG-132277).
+          version: '6.12.1'
           host: windows
           target: 'desktop'
           arch: ${{ matrix.qt_arch }}
           modules: 'qtcharts qtserialport'
-          tools: tools_mingw1310
+          # Qt 6.12 is built with MinGW 15.1.
+          tools: tools_mingw1510
+          # aqtinstall 3.3.0 (latest release) cannot find Windows Qt >= 6.11 ("Failed to locate XML data").
+          # This master commit contains the fix (miurahr/aqtinstall#1000); switch back to a release once one ships it.
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4'
 
       - name: Install Qt (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y qt6-base-dev libqt6charts6-dev libqt6serialport6-dev
+          sudo apt-get install -y qt6-base-dev qt6-charts-dev qt6-serialport-dev
 
       - name: Install Linux Dependencies
         if: runner.os == 'Linux'
@@ -185,7 +191,10 @@ jobs:
           git -C "$RUNNER_TEMP/stlink" remote add origin https://github.com/stlink-org/stlink.git
           git -C "$RUNNER_TEMP/stlink" fetch --depth 1 origin "$STLINK_GIT_REF"
           git -C "$RUNNER_TEMP/stlink" checkout --detach FETCH_HEAD
-          cmake -S "$RUNNER_TEMP/stlink" -B "$RUNNER_TEMP/stlink-build" -G Ninja -DCMAKE_BUILD_TYPE=Release
+          # This revision adds -Werror in Release and GCC >= 14 warns in chipid.c (calloc-transposed-args);
+          # the Release flags occur later in the command line.
+          cmake -S "$RUNNER_TEMP/stlink" -B "$RUNNER_TEMP/stlink-build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            '-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG -Wno-error'
           cmake --build "$RUNNER_TEMP/stlink-build" --target stlink-static
           echo "SNIFFY_STLINK_LIBRARY=$RUNNER_TEMP/stlink-build/lib/libstlink.a" >> "$GITHUB_ENV"
 
