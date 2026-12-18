@@ -55,7 +55,7 @@ public:
     WidgetButtons *buttonSWSweepEnable[MAX_SWEEP_CHANNELS_NUM];
     WidgetButtons *buttonsSweepScale[MAX_SWEEP_CHANNELS_NUM];
     WidgetButtons *buttonsSweepMode[MAX_SWEEP_CHANNELS_NUM];
-    WidgetButtons *buttonSweepSyncWithCH1;
+    WidgetButtons *buttonSweepSyncWithCH1[MAX_SWEEP_CHANNELS_NUM] = {};
     WidgetLabel *labelArbFileInfo;
     int arbChannelsEnabled = 0;
 

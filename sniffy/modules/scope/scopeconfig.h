@@ -23,11 +23,11 @@ public:
     //all parameters must be initialized to default values and also aligned with GUI (I know it is not good)
 
     //parameters really in HW (received each time with data)
-    int realSamplingRate;
-    int ADCresolution;
+    int realSamplingRate = 0;
+    int ADCresolution = 12;
     int dataLength = DEFAULT_MEM_SAMPLES_LENGTH;
-    int rangeMin; //mV
-    int rangeMax; //mv
+    int rangeMin = 0; //mV
+    int rangeMax = 3300; //mv
 
     int numberOfChannels = 1;
     int numberOfChannelsReceived = 0;
@@ -50,10 +50,10 @@ public:
 
     //parems from GUI
     int selectedChannelIndexVertical = 0;
-    float channelScale[MAX_SCOPE_CHANNELS+1]={1,1,1,1,1};
-    float channelOffset[MAX_SCOPE_CHANNELS+1]={0,0,0,0,0};
-    float channelScaleIndex[MAX_SCOPE_CHANNELS+1] = {-1,-1,-1,-1,-1};
-    float channelOffsetIndex[MAX_SCOPE_CHANNELS+1] = {-1,-1,-1,-1,-1};
+    float channelScale[TOTAL_SCOPE_TRACES];
+    float channelOffset[TOTAL_SCOPE_TRACES] = {};
+    float channelScaleIndex[TOTAL_SCOPE_TRACES];
+    float channelOffsetIndex[TOTAL_SCOPE_TRACES];
     // Compile-time validation: arrays must accommodate real channels + math trace.
     static_assert((MAX_SCOPE_CHANNELS + 1) == TOTAL_SCOPE_TRACES, "ScopeConfig channel arrays size mismatch TOTAL_SCOPE_TRACES");
     int cursorChannelIndex = 0;

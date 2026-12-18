@@ -4,8 +4,45 @@
 #include <QTimer>
 #include <QThread>
 #include <QStandardPaths>
+#include <QtEndian>
 #include "auth/authenticator.h"
 #include "firmware/firmwarecompatibility.h"
+
+namespace {
+
+// The firmware answers a rejected token with ERR_ + a big-endian uint32 code (LEO_cube Common/Protocol/errors.h)
+// and keeps the board in demo mode.
+QString tokenRejectionMessage(const QByteArray &payload)
+{
+    if (payload.size() < 4) {
+        return DeviceMediator::tr("License check failed on the device (firmware error %1), running in demo mode.")
+            .arg(QString::fromLatin1(payload.toHex()));
+    }
+    const quint32 code = qFromBigEndian<quint32>(payload.constData());
+    switch (code) {
+    case 0xF003: // COMMS_INVALID_TOKEN
+        return DeviceMediator::tr("License token rejected by the device (expired or issued for another account), "
+                                  "running in demo mode. Log in again to refresh it.");
+    case 0xF010: // SECURITY_ISSUE_TOKEN_DATE
+    case 0xF011: // SECURITY_ISSUE_TIME
+        return DeviceMediator::tr("License token rejected by the device (date/time check failed), running in demo mode. "
+                                  "Check your computer's date and time, then reconnect.");
+    case 0xF012: // SECURITY_ISSUE_UID
+        return DeviceMediator::tr("This firmware is licensed for a different board (MCU UID mismatch), running in demo mode. "
+                                  "Reinstall it for this board in Settings > Firmware > Install / Flash.");
+    case 0xF013: // SECURITY_ISSUE_HASH
+        return DeviceMediator::tr("License token signature rejected by the device, running in demo mode. "
+                                  "Log in again to refresh it.");
+    case 0xF014: // SECURITY_ISSUE_FLASH
+        return DeviceMediator::tr("Firmware integrity check failed, running in demo mode. "
+                                  "Reinstall it in Settings > Firmware > Install / Flash.");
+    default:
+        return DeviceMediator::tr("License check failed on the device (firmware error 0x%1), running in demo mode.")
+            .arg(QString::number(code, 16).toUpper().rightJustified(4, QLatin1Char('0')));
+    }
+}
+
+} // namespace
 
 DeviceMediator::DeviceMediator(Authenticator *auth, QObject *parent, ITransport *transport)
     : QObject(parent), authenticator(auth)
@@ -57,6 +94,20 @@ QList<QSharedPointer<AbstractModule>> DeviceMediator::createModulesList()
     QList<QSharedPointer<AbstractModule>> tmpModules;
     tmpModules.append(QSharedPointer<AbstractModule>(device = new Device(this)));
     auto *scope = new Scope(this);
+    static_cast<ScopeWindow *>(scope->getWidget())->pinConflict = [this, scope](const ScopeInput &input) {
+        ResourceSet candidate;
+        candidate.pins.insert(input.name());
+        const int gpio = input.gpio;
+        const quint32 bit = 1u << (gpio % 16);
+        if (gpio < 16) candidate.gpioA = bit;
+        else if (gpio < 32) candidate.gpioB = bit;
+        else candidate.gpioC = bit;
+        for (const auto &other : modules)
+            if (other.data() != scope && other->isActive() &&
+                ResourceSet::collide(candidate, ResourceSet::fromModule(other)))
+                return tr("Selected input conflicts with %1. Choose another pin.").arg(other->getModuleName());
+        return QString{};
+    };
     tmpModules.append(QSharedPointer<AbstractModule>(scope));
     tmpModules.append(QSharedPointer<AbstractModule>(new Counter(this)));
     tmpModules.append(QSharedPointer<AbstractModule>(new Voltmeter(this)));
@@ -505,6 +556,7 @@ void DeviceMediator::parseData(QByteArray data)
         if (waitingForTokenAck) {
             waitingForTokenAck = false;
             tokenAckTimer->stop();
+            emit popupMessageRequested(tokenRejectionMessage(dataToPass));
             waitingForAuthRecovery = true;
             requestDeviceSpecification();
         } else if (waitingForDeviceSpecification && !waitingForAuthRecovery) {

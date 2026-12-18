@@ -4,6 +4,7 @@
 #include "gui/widgetdialrange.h"
 #include "gui/widgetbuttons.h"
 #include "gui/widgetselection.h"
+#include "gui/widgetswitch.h"
 #include "gui/widgettab.h"
 #include <QLabel>
 #include <QTableWidget>
@@ -121,15 +122,22 @@ struct Rig
 
 struct MediatorRig
 {
+    // Keep the real scanner from opening a connected board during discovery waits.
+    struct Transport final : ITransport {
+        quint64 close(bool) override { return 0; }
+        void open(DeviceDescriptor) override { QFAIL("Unexpected device open"); }
+        bool getIsOpen() const override { return false; }
+        void scanForDevices() override {}
+    };
     QList<QSharedPointer<WidgetControlModule>> controls;
     QList<QSharedPointer<ModuleDockWidget>> docks;
-    DeviceMediator mediator{nullptr};
+    DeviceMediator mediator{nullptr, nullptr, new Transport};
+    Scope *scope = nullptr;
     Voltmeter *voltmeter = nullptr;
     FrequencyAnalysisModule *analysis = nullptr;
 
     MediatorRig()
     {
-        QObject::disconnect(mediator.getComms(), &Comms::dataWrite, nullptr, nullptr);
         const auto modules = mediator.getModulesList();
         for (const auto &module : modules) {
             auto control = QSharedPointer<WidgetControlModule>::create();
@@ -140,6 +148,8 @@ struct MediatorRig
             module->setModuleControlWidget(control.data());
             controls.append(control);
             docks.append(dock);
+            if (auto *consumer = qobject_cast<Scope *>(module.data()))
+                scope = consumer;
             if (auto *consumer = qobject_cast<Voltmeter *>(module.data()))
                 voltmeter = consumer;
             if (auto *consumer = qobject_cast<FrequencyAnalysisModule *>(module.data()))
@@ -414,6 +424,40 @@ private slots:
         QVERIFY(!qobject_cast<VoltmeterWindow *>(rig.voltmeter->getWidget())->isMultimode());
         QVERIFY(!hasCommand(writes, "OSCP:INP?;"));
         rig.voltmeter->closeModule();
+    }
+
+    void pairedScopeReleasesPinsBeforeHandoff()
+    {
+        MediatorRig rig;
+        QByteArray spec = scopeSpecification(3);
+        spec.append("XCH1");
+        spec.append(QByteArray::fromHex("0f 03 000f4240 000f4240 0222 1223 2011"));
+        QVERIFY(rig.receive("OSCPCFG_" + spec));
+        QVERIFY(rig.receive(Commands::SCOPE + inputCatalogResponse()));
+        QVERIFY(rig.analysis->isAvailable());
+        rig.scope->widgetControlClicked(ModuleStatus::STOP);
+        auto *window = rig.scope->getWidget();
+        auto *channels = window->findChild<WidgetButtons *>("ChannelEnable");
+        QVERIFY(channels && !channels->isButtonAvailable(3));
+        for (auto *toggle : window->findChildren<WidgetSwitch *>())
+            if (toggle->accessibleName() == "Extra channels") toggle->setRight();
+        QVERIFY(channels->isButtonAvailable(5));
+        QVERIFY(!channels->isButtonAvailable(6));
+        QCOMPARE(rig.mediator.getResourcesInUse().gpioC, 0u);
+        QSignalSpy writes(rig.mediator.getComms(), &ITransport::dataWrite);
+        channels->setChecked(true, 3);
+        channels->clickedInternal(3);
+        QVERIFY(hasCommand(writes, "OSCP:XCHN:2---;"));
+        QVERIFY(rig.receive("OSCPX_OK"));
+        QCOMPARE(rig.mediator.getResourcesInUse().gpioC, 1u << 2);
+        QVERIFY(rig.mediator.getResourcesInUse().pins.contains("PC2"));
+        QCOMPARE(rig.analysis->getModuleStatus(), ModuleStatus::LOCKED);
+        rig.scope->closeModule();
+        QVERIFY(hasCommand(writes, "OSCP:ADEF;"));
+        QCOMPARE(rig.mediator.getResourcesInUse().gpioC, 0u);
+        QVERIFY(!rig.mediator.getResourcesInUse().pins.contains("PC2"));
+        QCOMPARE(rig.analysis->getModuleStatus(), ModuleStatus::STOP);
+        QCOMPARE(rig.voltmeter->getModuleStatus(), ModuleStatus::STOP);
     }
 
     void sharedDiscoveryAndReconnect()

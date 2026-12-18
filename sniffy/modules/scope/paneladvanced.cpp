@@ -1,5 +1,6 @@
 #include "paneladvanced.h"
 #include "scopedefs.h"
+#include "channelbuttons.h"
 #include <cmath>
 
 PanelAdvanced::PanelAdvanced(QVBoxLayout *destination, QWidget *parent)
@@ -13,24 +14,29 @@ PanelAdvanced::PanelAdvanced(QVBoxLayout *destination, QWidget *parent)
     resolutionButtons->setText("8 bit",0);
     resolutionButtons->setText("12 bit",1);
 
+    extraChannels = new WidgetSwitch(parent, "Off", "On", "Extra channels");
+    extraChannels->setObjectName({});
+    extraChannels->setAccessibleName("Extra channels");
+    extraChannels->hide();
+    destination->addWidget(extraChannels);
+    pinLayout = new QVBoxLayout;
+    destination->addLayout(pinLayout);
+    scanInfo = new WidgetLabel(parent);
+    scanInfo->setWordWrap(true);
+    scanInfo->hide();
+    destination->addWidget(scanInfo);
+
     destination->addWidget(new WidgetSeparator(parent,"Mode"));
     modeButtons = new WidgetButtons(parent, 2, ButtonTypes::RADIO, "", 0);
     modeButtons->setText("Normal", 0);
     modeButtons->setText("XY", 1);
     destination->addWidget(modeButtons);
 
-    channelXButtons = new WidgetButtons(parent, MAX_SCOPE_CHANNELS, ButtonTypes::RADIO, "Ch X", 0);
-    for(int i=0; i<MAX_SCOPE_CHANNELS; i++) {
-        channelXButtons->setText(QString("CH%1").arg(i+1), i);
-        channelXButtons->setColor(Graphics::getChannelColor(i), i);
-    }
+    channelXButtons = scopeChannelButtons(parent, "Ch X");
     destination->addWidget(channelXButtons);
 
-    channelYButtons = new WidgetButtons(parent, MAX_SCOPE_CHANNELS, ButtonTypes::RADIO, "Ch Y", 1);
-    for(int i=0; i<MAX_SCOPE_CHANNELS; i++) {
-        channelYButtons->setText(QString("CH%1").arg(i+1), i);
-        channelYButtons->setColor(Graphics::getChannelColor(i), i);
-    }
+    channelYButtons = scopeChannelButtons(parent, "Ch Y");
+    channelYButtons->setChecked(true, 1);
     destination->addWidget(channelYButtons);
 
     destination->addWidget(new WidgetSeparator(parent,"Sampling"));

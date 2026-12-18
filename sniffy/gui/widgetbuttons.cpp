@@ -1,6 +1,6 @@
 /*
 Class for buttons.
-- Number of buttons up to 8 can be specified.
+- The first eight buttons come from the UI file.
 - Buttons can be Normal type, Checkable or Radio
 - Each button can have its own color and text
 - Possible to show text label on the left
@@ -9,6 +9,7 @@ Class for buttons.
 #include "widgetbuttons.h"
 #include "ui_widgetbuttons.h"
 #include "stylehelper.h"
+#include <QGridLayout>
 
 WidgetButtons::WidgetButtons(QWidget *parent, int buttonCount, ButtonTypes buttonType, QString labelName, int defaultSelectedIndex, int optionalEmitParam) :
     QWidget(parent),
@@ -33,6 +34,13 @@ WidgetButtons::WidgetButtons(QWidget *parent, int buttonCount, ButtonTypes butto
     pushButtonsList.append(ui->pushButton_6);
     pushButtonsList.append(ui->pushButton_7);
     pushButtonsList.append(ui->pushButton_8);
+    for (int i = pushButtonsList.size(); i < buttonCount; ++i) {
+        auto *button = new QPushButton(this);
+        button->setSizePolicy(ui->pushButton_1->sizePolicy());
+        ui->horizontalLayout->addWidget(button);
+        pushButtonsList.append(button);
+        connect(button, &QPushButton::clicked, this, [this, i] { clickedInternal(i); });
+    }
 
     buttonColors.fill(QString(), pushButtonsList.size());
 
@@ -59,7 +67,7 @@ WidgetButtons::WidgetButtons(QWidget *parent, int buttonCount, ButtonTypes butto
         setChecked(true,defaultSelectedIndex);
     }
 
-    for(int i = 0; i < 8 ; i++){
+    for(int i = 0; i < pushButtonsList.size(); i++){
     setColor(Graphics::palette().controls,i);
     }
 
@@ -96,30 +104,8 @@ void WidgetButtons::restoreGeometry(QByteArray geom)
         setChecked(true,index);
     }else{
         int status = geom.toInt();
-        if(status & 0x01){
-            setChecked(true,0);
-        }
-        if(status & 0x02){
-            setChecked(true,1);
-        }
-        if(status & 0x04){
-            setChecked(true,2);
-        }
-        if(status & 0x08){
-            setChecked(true,3);
-        }
-        if(status & 0x10){
-            setChecked(true,4);
-        }
-        if(status & 0x20){
-            setChecked(true,5);
-        }
-        if(status & 0x40){
-            setChecked(true,6);
-        }
-        if(status & 0x80){
-            setChecked(true,7);
-        }
+        for (int i = 0; i < pushButtonsList.size(); ++i)
+            if (status & (1 << i)) setChecked(true, i);
     }
 }
 
@@ -169,13 +155,7 @@ void WidgetButtons::clickedInternal (int index){
     }
     emit clicked(index,optionalEmitParam);
 
-    int status = 0;
-    for (int i=0;i<8;i++) {
-        if(isChecked(i)){
-            status += qPow(2,i);
-        }
-    }
-    emit statusChanged(status, optionalEmitParam);
+    emit statusChanged(getStatus(), optionalEmitParam);
 }
 
 bool WidgetButtons::isChecked (int index){
@@ -195,9 +175,9 @@ int WidgetButtons::getSelectedIndex(){
 int WidgetButtons::getStatus(){
     int status = 0;
 
-    for (int i=0;i<8;i++) {
+    for(int i=0;i<pushButtonsList.size();i++) {
         if(isChecked(i)){
-            status += qPow(2,i);
+            status |= 1 << i;
         }
     }
     return status;
@@ -303,6 +283,27 @@ void WidgetButtons::setChecked (bool checked, int index){
     }
     if(index >=0 && index < pushButtonsList.size() && pushButtonsList.at(index))
         pushButtonsList.at(index)->setChecked(checked);
+}
+
+bool WidgetButtons::isButtonAvailable(int index) const
+{
+    const auto *button = pushButtonsList.value(index);
+    return button && !button->isHidden() && button->isEnabled();
+}
+
+void WidgetButtons::arrangeRows(int columns)
+{
+    auto *grid = new QGridLayout;
+    grid->setSpacing(3);
+    for (int i = 0; i < pushButtonsList.size(); ++i) {
+        auto *button = pushButtonsList[i];
+        ui->horizontalLayout->removeWidget(button);
+        grid->addWidget(button, i / columns, i % columns, 1,
+                        i == pushButtonsList.size() - 1 ? columns - i % columns : 1);
+    }
+    ui->horizontalLayout->addLayout(grid);
+    setMaximumHeight(QWIDGETSIZE_MAX);
+    setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 }
 
 void WidgetButtons::setButtonHidden(bool hidden, int index)

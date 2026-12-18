@@ -23,6 +23,24 @@ Jump to official project website [sniffylab.com](https://sniffylab.com) for regi
 - **Cross-Platform**: Builds for Windows, Linux, and macOS (Apple Silicon).
 - **Hardware Integration**: Full operational firmware for STM32 Nucleo boards available via commercial licensing (runs in restricted Demo mode by default). A free demo firmware (oscilloscope and signal generator with fixed limits) can be flashed without an account from Settings → Firmware, and the web app offers "Continue in demo" when sign-in is not possible.
 
+### Extra oscilloscope channels (EX)
+
+With compatible firmware, open **Oscilloscope > ADV > Extra channels** to
+show CH5-8 on G474RE/F303RE or CH4-6 on L476RG/F446RE. Choose a pin for
+each extra input in ADV, then enable the traces in the normal channel controls.
+For example, on G474RE select PC2 for CH5 and enable CH5. Showing the controls
+alone does not change acquisition. C562RE and U575ZI offer four fixed EX
+channels without this switch; F401RE keeps its four-input scan.
+
+Each timer tick starts all participating ADCs together. Each ADC samples its
+original input first, then its extra input one conversion later. For phase
+comparisons, prefer channels in the same group of original or extra inputs.
+The board buffers samples locally before sending the capture. Enabling even
+one extra trace reduces the maximum rate and available depth per channel.
+Disable the last extra trace to return to ordinary sampling. As with the
+original channels, switching an extra trace or its pin keeps the last capture
+and history on screen until new data arrives.
+
 ## Installation
 
 ### Windows

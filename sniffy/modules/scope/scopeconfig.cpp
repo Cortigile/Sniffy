@@ -1,15 +1,26 @@
 #include "scopeconfig.h"
 #include <QDataStream>
 #include <QIODevice>
+#include <algorithm>
+
+static constexpr quint32 scopeConfigV2 = 0x53435032; // SCP2
 
 ScopeConfig::ScopeConfig(QObject *parent)
 {
     Q_UNUSED(parent);
+    std::fill_n(channelScale, TOTAL_SCOPE_TRACES, 1.f);
+    std::fill_n(channelScaleIndex, TOTAL_SCOPE_TRACES, -1.f);
+    std::fill_n(channelOffsetIndex, TOTAL_SCOPE_TRACES, -1.f);
 }
 
 void ScopeConfig::parse(QByteArray config)
 {
     QDataStream stream(config);
+    quint32 version = 0;
+    stream >> version;
+    const bool legacy = version != scopeConfigV2;
+    if (legacy)
+        stream.device()->seek(0);
     stream >> realSamplingRate;// = 1000;
     stream >> ADCresolution;// = 12;
     stream >> dataLength;// = 1200;
@@ -34,20 +45,16 @@ void ScopeConfig::parse(QByteArray config)
 
     stream >> selectedChannelIndexVertical;
 
-    for(int i = 0; i<MAX_SCOPE_CHANNELS;i++){
-        stream >> channelScale[i];
-    }
-    for(int i = 0; i<MAX_SCOPE_CHANNELS;i++){
-        stream >> channelOffset[i];
-    }
-    for(int i = 0; i<MAX_SCOPE_CHANNELS;i++){
-        stream >> channelOffsetIndex[i];
-    }
-    for(int i = 0; i<MAX_SCOPE_CHANNELS;i++){
-        stream >> channelScaleIndex[i];
-    }
+    const int traces = legacy ? 4 : TOTAL_SCOPE_TRACES;
+    for (float *values : {channelScale, channelOffset, channelOffsetIndex, channelScaleIndex})
+        for (int i = 0; i < traces; ++i)
+            stream >> values[i];
 
     stream >> cursorChannelIndex;
+    if (legacy) {
+        if (selectedChannelIndexVertical == 4) selectedChannelIndexVertical = MATH_CHANNEL_INDEX;
+        if (cursorChannelIndex == 4) cursorChannelIndex = MATH_CHANNEL_INDEX;
+    }
     stream >> cursorsActiveIndex;
     stream >> FFTenabled;
     stream >> timeMin;// = -0.01;
@@ -77,6 +84,7 @@ QByteArray ScopeConfig::serialize()
     QByteArray data; // stack allocated avoids leak
     QDataStream stream(&data, QIODevice::WriteOnly);
 
+    stream << scopeConfigV2;
     stream << realSamplingRate;// = 1000;
     stream << ADCresolution;// = 12;
     stream << dataLength;// = 1200;
@@ -101,18 +109,9 @@ QByteArray ScopeConfig::serialize()
 
     stream << selectedChannelIndexVertical;
 
-    for(int i = 0; i<MAX_SCOPE_CHANNELS;i++){
-        stream << channelScale[i];
-    }
-    for(int i = 0; i<MAX_SCOPE_CHANNELS;i++){
-        stream << channelOffset[i];
-    }
-    for(int i = 0; i<MAX_SCOPE_CHANNELS;i++){
-        stream << channelOffsetIndex[i];
-    }
-    for(int i = 0; i<MAX_SCOPE_CHANNELS;i++){
-        stream << channelScaleIndex[i];
-    }
+    for (const float *values : {channelScale, channelOffset, channelOffsetIndex, channelScaleIndex})
+        for (int i = 0; i < TOTAL_SCOPE_TRACES; ++i)
+            stream << values[i];
 
     stream << cursorChannelIndex;
     stream << cursorsActiveIndex;

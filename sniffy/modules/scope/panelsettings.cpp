@@ -1,4 +1,5 @@
 #include "panelsettings.h"
+#include "channelbuttons.h"
 
 PanelSettings::PanelSettings(QVBoxLayout *destination, QWidget *parent ) : QObject(parent)
 {
@@ -6,17 +7,9 @@ PanelSettings::PanelSettings(QVBoxLayout *destination, QWidget *parent ) : QObje
     WidgetSeparator *separatorChannelEnable = new WidgetSeparator(parent,"Channel enable");
     destination->addWidget(separatorChannelEnable);
 
-    buttonsChannelEnable = new WidgetButtons(parent,4,ButtonTypes::CHECKABLE);
+    buttonsChannelEnable = scopeChannelButtons(parent, {}, {}, ButtonTypes::CHECKABLE);
     buttonsChannelEnable->setObjectName("ChannelEnable");
     destination->addWidget(buttonsChannelEnable);
-    buttonsChannelEnable->setText("CH1",0);
-    buttonsChannelEnable->setColor(Graphics::getChannelColor(0),0);
-    buttonsChannelEnable->setText("CH2",1);
-    buttonsChannelEnable->setColor(Graphics::getChannelColor(1),1);
-    buttonsChannelEnable->setText("CH3",2);
-    buttonsChannelEnable->setColor(Graphics::getChannelColor(2),2);
-    buttonsChannelEnable->setText("CH4",3);
-    buttonsChannelEnable->setColor(Graphics::getChannelColor(3),3);
 
     WidgetSeparator *separatorTrig = new WidgetSeparator(parent,"Trigger");
     destination->addWidget(separatorTrig);
@@ -29,17 +22,9 @@ PanelSettings::PanelSettings(QVBoxLayout *destination, QWidget *parent ) : QObje
     buttonsTriggerMode->setText("Normal",1);
     buttonsTriggerMode->setText("Auto",2);
 
-    buttonsTriggerChannel = new WidgetButtons(parent,4,ButtonTypes::RADIO,"Channel");
+    buttonsTriggerChannel = scopeChannelButtons(parent, "Channel");
     buttonsTriggerChannel->setObjectName("TriggerChannel");
     destination->addWidget(buttonsTriggerChannel);
-    buttonsTriggerChannel->setText(" CH1 ",0);
-    buttonsTriggerChannel->setText(" CH2 ",1);
-    buttonsTriggerChannel->setText(" CH3 ",2);
-    buttonsTriggerChannel->setText(" CH4 ",3);
-    buttonsTriggerChannel->setColor(Graphics::getChannelColor(0),0);
-    buttonsTriggerChannel->setColor(Graphics::getChannelColor(1),1);
-    buttonsTriggerChannel->setColor(Graphics::getChannelColor(2),2);
-    buttonsTriggerChannel->setColor(Graphics::getChannelColor(3),3);
 
     buttonsTriggerChannel->disableAll();
     buttonsTriggerChannel->setDisabledButton(false,0);
@@ -81,19 +66,9 @@ PanelSettings::PanelSettings(QVBoxLayout *destination, QWidget *parent ) : QObje
     WidgetSeparator *separatorVertical = new WidgetSeparator(parent,"Vertical");
     destination->addWidget(separatorVertical);
 
-    buttonsChannelVertical = new WidgetButtons(parent,5,ButtonTypes::RADIO);
+    buttonsChannelVertical = scopeChannelButtons(parent, {}, "Math");
     buttonsChannelVertical->setObjectName("ChannelVertival");
     destination->addWidget(buttonsChannelVertical);
-    buttonsChannelVertical->setText("CH1",0);
-    buttonsChannelVertical->setText("CH2",1);
-    buttonsChannelVertical->setText("CH3",2);
-    buttonsChannelVertical->setText("CH4",3);
-    buttonsChannelVertical->setText("Math",4);
-    buttonsChannelVertical->setColor(Graphics::getChannelColor(0),0);
-    buttonsChannelVertical->setColor(Graphics::getChannelColor(1),1);
-    buttonsChannelVertical->setColor(Graphics::getChannelColor(2),2);
-    buttonsChannelVertical->setColor(Graphics::getChannelColor(3),3);
-    buttonsChannelVertical->setColor(Graphics::getChannelColor(4),4);
 
     dialVerticalScale = new WidgetDial(parent ,"Scale");
     dialVerticalScale->setObjectName("VerticalScale");

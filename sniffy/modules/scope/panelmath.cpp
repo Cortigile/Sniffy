@@ -1,4 +1,5 @@
 #include "panelmath.h"
+#include "channelbuttons.h"
 
 PanelMath::PanelMath(QVBoxLayout *destination, QWidget *parent ) : QObject(parent)
 {
@@ -15,17 +16,9 @@ PanelMath::PanelMath(QVBoxLayout *destination, QWidget *parent ) : QObject(paren
 
     destination->addWidget(new WidgetSeparator(parent,""));
 
-    btnChannelASel = new WidgetButtons(parent,4,ButtonTypes::RADIO,"");
+    btnChannelASel = scopeChannelButtons(parent);
     btnChannelASel->setObjectName("MathbtnChannelASel");
     destination->addWidget(btnChannelASel);
-    btnChannelASel->setText("CH1",0);
-    btnChannelASel->setColor(Graphics::getChannelColor(0),0);
-    btnChannelASel->setText("CH2",1);
-    btnChannelASel->setColor(Graphics::getChannelColor(1),1);
-    btnChannelASel->setText("CH3",2);
-    btnChannelASel->setColor(Graphics::getChannelColor(2),2);
-    btnChannelASel->setText("CH4",3);
-    btnChannelASel->setColor(Graphics::getChannelColor(3),3);
 
     operatorSel = new WidgetSelection(parent,"");
     destination->addWidget(operatorSel);
@@ -34,40 +27,23 @@ PanelMath::PanelMath(QVBoxLayout *destination, QWidget *parent ) : QObject(paren
     operatorSel->addOption("Multiply (*)",3);
     operatorSel->addOption("Divide (/)",4);
 
-    btnChannelBSel = new WidgetButtons(parent,4,ButtonTypes::RADIO,"");
+    btnChannelBSel = scopeChannelButtons(parent);
     btnChannelBSel->setObjectName("MathbtnChannelBSel");
     destination->addWidget(btnChannelBSel);
-    btnChannelBSel->setText("CH1",0);
-    btnChannelBSel->setColor(Graphics::getChannelColor(0),0);
-    btnChannelBSel->setText("CH2",1);
-    btnChannelBSel->setColor(Graphics::getChannelColor(1),1);
-    btnChannelBSel->setText("CH3",2);
-    btnChannelBSel->setColor(Graphics::getChannelColor(2),2);
-    btnChannelBSel->setText("CH4",3);
-    btnChannelBSel->setColor(Graphics::getChannelColor(3),3);
 
     symbolicTitle = new WidgetLabel(parent,"Type an expression");
     destination->addWidget(symbolicTitle);
     symbolicExpression = new WidgetTextInput(parent,"","a+b");
     symbolicExpression->setObjectName("symbExpr");
     destination->addWidget(symbolicExpression);
-    symbolicDesc = new WidgetLabel(parent,"Use:","t=time, a=CH1, b=CH2, ...");
+    symbolicDesc = new WidgetLabel(parent,"Use:","t=time, a-d=CH1-4, ch5-ch8");
     destination->addWidget(symbolicDesc);
     symbolicExample= new WidgetLabel(parent,"Example:","2.1*a+ln(b)+sin(pi*100*t)");
     destination->addWidget(symbolicExample);
 
 
-    btnChannelFFTSel = new WidgetButtons(parent,4,ButtonTypes::RADIO,"");
+    btnChannelFFTSel = scopeChannelButtons(parent);
     btnChannelFFTSel->setObjectName("FFTbtnChannelBSel");
-    destination->addWidget(btnChannelFFTSel);
-    btnChannelFFTSel->setText("CH1",0);
-    btnChannelFFTSel->setColor(Graphics::getChannelColor(0),0);
-    btnChannelFFTSel->setText("CH2",1);
-    btnChannelFFTSel->setColor(Graphics::getChannelColor(1),1);
-    btnChannelFFTSel->setText("CH3",2);
-    btnChannelFFTSel->setColor(Graphics::getChannelColor(2),2);
-    btnChannelFFTSel->setText("CH4",3);
-    btnChannelFFTSel->setColor(Graphics::getChannelColor(3),3);
     destination->addWidget(btnChannelFFTSel);
 
     selFFTWindow = new WidgetSelection(parent,"Window");
@@ -133,7 +109,7 @@ void PanelMath::symbolicError(int errorPosition)
     if(errorPosition<=0){
         symbolicDesc->setStyleSheet("");
         symbolicDesc->setName("Use:");
-        symbolicDesc->setValue("t=time, a=CH1, b=CH2, ...");
+        symbolicDesc->setValue("t=time, a-d=CH1-4, ch5-ch8");
 
         symbolicExample->setStyleSheet("");
         symbolicExample->setName("Example:");

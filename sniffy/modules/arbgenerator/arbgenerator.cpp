@@ -61,15 +61,13 @@ void ArbGenerator::parseData(QByteArray data)
             dataBeingUploaded = false;
             arbGenWindow->setGeneratorRuning();
         }
-    }else if(dataHeader==cmd->CMD_GEN_SIGNAL_REAL_SAMPLING_FREQ_CH1){
-        quint32 freq;
-        freq = qFromBigEndian<quint32>(data.right(4));
-        arbGenWindow->setFrequencyLabels(0,(qreal)(freq)/genComms->getSignaLength(0));
-
-    }else if(dataHeader==cmd->CMD_GEN_SIGNAL_REAL_SAMPLING_FREQ_CH2){
-        quint32 freq;
-        freq = qFromBigEndian<quint32>(data.right(4));
-        arbGenWindow->setFrequencyLabels(1,(qreal)(freq)/genComms->getSignaLength(1));
+    }else if(dataHeader==cmd->CMD_GEN_SIGNAL_REAL_SAMPLING_FREQ_CH1 ||
+             dataHeader==cmd->CMD_GEN_SIGNAL_REAL_SAMPLING_FREQ_CH2 ||
+             dataHeader==cmd->CMD_GEN_SIGNAL_REAL_SAMPLING_FREQ_CH3){
+        const int channel = dataHeader.at(3) - '1';
+        const int length = genComms->getSignaLength(channel);
+        if (length > 0)
+            arbGenWindow->setFrequencyLabels(channel, qreal(qFromBigEndian<quint32>(data.right(4))) / length);
 
     }else if(dataHeader==cmd->CMD_GEN_PWM_REAL_FREQ_CH1){
         quint32 freq;
@@ -141,9 +139,17 @@ void ArbGenerator::stopCallback()
     dataBeingUploaded = false;
 }
 
-void ArbGenerator::updateFrequencyCallback() //this function counts only with two channels (logic for more channels as far more complex)
+void ArbGenerator::updateFrequencyCallback()
 {
-    if(arbGenWindow->getFrequency(1) != arbGenWindow->getFrequency(0) || genComms->getSignaLength(0) != genComms->getSignaLength(1)){
+    bool shared = numChannelsUsed > 1;
+    for (int i = 1; i < numChannelsUsed; ++i) {
+        if (arbGenWindow->getFrequency(i) != arbGenWindow->getFrequency(0) ||
+            genComms->getSignaLength(i) != genComms->getSignaLength(0)) {
+            shared = false;
+            break;
+        }
+    }
+    if(!shared){
         for (int i = 0;i<numChannelsUsed;i++){
             genComms->setSamplingFrequency(i,arbGenWindow->getFrequency(i)*genComms->getSignaLength(i));
         }

@@ -1,6 +1,9 @@
 #include <QtTest>
 #include "gui/widgettextinput.h"
 #include "gui/widgetlabel.h"
+#include "gui/widgetbuttons.h"
+#include "gui/widgetselection.h"
+#include "gui/widgetswitch.h"
 #include <QContextMenuEvent>
 #include <QIODevice>
 #include <QSlider>
@@ -12,6 +15,7 @@
 #include <cmath>
 #include "modules/scope/scope.h"
 #include "communication/comms.h"
+#include "communication/protocolcodec.h"
 
 class ScopeTest : public QObject
 {
@@ -48,6 +52,20 @@ class ScopeTest : public QObject
             }
         }
         data.append("S_OK");
+        return data;
+    }
+
+    static QByteArray specification(bool expanded)
+    {
+        QByteArray data;
+        QDataStream out(&data, QIODevice::WriteOnly);
+        out << 1 << 5400000 << 9000000 << 60000 << 4 << 3300 << 1200;
+        out.writeRawData("PC0_PC1_PB0_PB14", 16);
+        out << 0 << 0x4001 << 3 << 0;
+        if (expanded) {
+            out << quint32(0x58434831) << quint8(21) << quint8(4) << 2700000 << 3400000;
+            data.append(QByteArray::fromHex("0222 1522 1623 2011 311f 3a06"));
+        }
         return data;
     }
 
@@ -494,6 +512,220 @@ private slots:
         QVERIFY(eightBit);
         QCOMPARE(eightBit->channels[0][0].y(), 3.3);
         QCOMPARE(eightBit->channels[0][0].x(), -0.0005);
+    }
+
+    void pairedFrames()
+    {
+        struct Calculator : MathCalculations { using MathCalculations::calcSymbolic; } calculator;
+        QString error;
+        for (int bits : {8, 12}) {
+            const auto full = ScopeCapture::decode(frame(123, 1000, bits, 8), 50, error, {}, 0xff);
+            QVERIFY2(full, qPrintable(error));
+            QCOMPARE(full->channels.size(), 8);
+            auto sparse = frame(123, 1000, bits, 5);
+            const int recordLength = bits == 8 ? 24 : 28;
+            sparse[4 * recordLength + 18] = 8;
+            const auto decoded = ScopeCapture::decode(sparse, 50, error, {}, 0x8f);
+            QVERIFY2(decoded, qPrintable(error));
+            QCOMPARE(decoded->channels[7], full->channels[7]);
+            QVERIFY(decoded->channels[4].isEmpty());
+            QVector<QPointF> math;
+            QCOMPARE(calculator.calcSymbolic(decoded->channels, math, "ch8-a"), 0);
+            QCOMPARE(math[0].y(), 0.);
+            QVERIFY(calculator.calcSymbolic(decoded->channels, math, "ch5-a") != 0);
+            QVERIFY(!ScopeCapture::decode(sparse, 50, error, {}, 0x1f));
+            QVERIFY(!ScopeCapture::decode(sparse, 50, error, {}, 0xff));
+            QVERIFY(!ScopeCapture::decode(sparse, 50, error));
+        }
+    }
+
+    void groupedAndLegacyInputs()
+    {
+        ScopeSpec spec;
+        spec.parseSpecification(specification(true));
+        QCOMPARE(spec.extraInputs.size(), 4);
+        QCOMPARE(spec.extraInputs[1][1].name(), QString("PC3"));
+        spec.parseSpecification(specification(true).chopped(1));
+        QVERIFY(spec.extraInputs.isEmpty());
+        spec.parseSpecification(specification(false) + QByteArrayLiteral("GRP1\x02"));
+        QVERIFY(spec.extraInputs.isEmpty());
+        QCOMPARE(spec.scanGroups, 2);
+        ScopeConfig config;
+        TimeBaseAndMemory memory(&config);
+        memory.setMaxParams(64000, spec.maxADCChannels, spec.scanGroups);
+        memory.setMemoryPolicy(MemoryPolicy::LONG);
+        memory.setNumOfChannels(3);
+        QCOMPARE(config.dataLength, 8000);
+        memory.setNumOfChannels(2);
+        QCOMPARE(config.dataLength, 16000);
+        memory.overWriteMemoryLength(12000);
+        memory.setNumOfChannels(3);
+        QCOMPARE(config.dataLength, 8000);
+        memory.setNumOfChannels(2);
+        QCOMPARE(config.dataLength, 12000);
+        spec.parseSpecification(specification(false));
+        QCOMPARE(spec.scanGroups, 0);
+        QVERIFY(spec.extraInputs.isEmpty());
+    }
+
+    void migrateMathTrace()
+    {
+        QByteArray legacy;
+        QDataStream out(&legacy, QIODevice::WriteOnly);
+        out << 100000 << 12 << 1200 << 0 << 3300 << 4 << 32767 << 32767
+            << 50.f << 50.f << MemoryPolicy::NORMAL << 100000
+            << ScopeTriggerMode::TRIG_AUTO << 0 << ScopeTriggerEdge::EDGE_RISING
+            << 0.001f << 4;
+        for (int i = 0; i < 16; ++i) out << float(i + 1);
+        out << 4 << 2 << false << -0.01f << 0.01f << 0;
+        ScopeConfig config;
+        config.parse(legacy);
+        QCOMPARE(config.selectedChannelIndexVertical, MATH_CHANNEL_INDEX);
+        QCOMPARE(config.cursorChannelIndex, MATH_CHANNEL_INDEX);
+        QCOMPARE(config.channelOffset[3], 8.f);
+        QCOMPARE(config.channelScale[4], 1.f);
+        config.channelScale[7] = 2.5f;
+        config.channelOffset[MATH_CHANNEL_INDEX] = -1.5f;
+        config.cursorChannelIndex = 4;
+        ScopeConfig restored;
+        restored.parse(config.serialize());
+        QCOMPARE(restored.cursorChannelIndex, 4);
+        QCOMPARE(restored.channelScale[7], 2.5f);
+        QCOMPARE(restored.channelOffset[MATH_CHANNEL_INDEX], -1.5f);
+    }
+
+    void extraChannelTransition()
+    {
+        Comms communication;
+        QObject::disconnect(&communication, &Comms::dataWrite, nullptr, nullptr);
+        QSignalSpy writes(&communication, &Comms::dataWrite);
+        WidgetControlModule control;
+        control.setStatus(ModuleStatus::STOP);
+        ModuleDockWidget dock;
+        Commands commands;
+        Scope module;
+        module.cmd = &commands;
+        module.setComms(&communication);
+        module.setModuleControlWidget(&control);
+        module.setDockWidgetWindow(&dock);
+        module.parseData("CFG_" + specification(true));
+        module.writeConfiguration();
+        module.startModule();
+        module.timeAndMemoryHandle->setMemoryPolicy(MemoryPolicy::LONG);
+        auto *window = module.scpWindow;
+        auto *channels = window->findChild<WidgetButtons *>("ChannelEnable");
+        auto *trigger = window->findChild<WidgetButtons *>("TriggerChannel");
+        WidgetSwitch *toggle = nullptr;
+        for (auto *widget : window->findChildren<WidgetSwitch *>())
+            if (widget->accessibleName() == "Extra channels") toggle = widget;
+        QVERIFY(channels && trigger && toggle && !toggle->isHidden() && toggle->isCheckedLeft());
+        QVERIFY(!channels->isButtonAvailable(7));
+        writes.clear();
+        toggle->setRight();
+        QCOMPARE(window->selectedExtraInputs().size(), 4);
+        QCOMPARE(window->enabledChannelMask(), 1);
+        QVERIFY(channels->isButtonAvailable(7));
+        auto *measChannel = window->findChild<WidgetButtons *>("measChannSelection");
+        QVERIFY(measChannel);
+        const QString ch8Color = QString(Graphics::getChannelColor(7)).remove('#');
+        const auto measColored = [&] {
+            int colored = 0;
+            for (auto *buttons : window->findChildren<WidgetButtons *>())
+                if (buttons->getText(0) == "  Add  " &&
+                    buttons->findChild<QPushButton *>()->styleSheet().contains(ch8Color))
+                    ++colored;
+            return colored;
+        };
+        QCOMPARE(measColored(), 0);
+        measChannel->clickedInternal(7);
+        QCOMPARE(measColored(), 11);
+        WidgetSelection *lastPin = nullptr;
+        for (auto *selector : window->findChildren<WidgetSelection *>())
+            if (selector->accessibleName().startsWith("CH8")) lastPin = selector;
+        QVERIFY(lastPin);
+        lastPin->setSelected(1);
+        QCOMPARE(window->selectedExtraInputs().last().selector, 10);
+        lastPin->setSelected(0);
+        QCOMPARE(writes.size(), 0);
+        channels->setChecked(true, 7);
+        channels->clickedInternal(7);
+        QVERIFY(!module.samplingActive);
+        QCOMPARE(writes.size(), 3);
+        QCOMPARE(writes.first().at(0).toByteArray(), QByteArray("OSCP:STOP;"));
+        QCOMPARE(writes[1][0].toByteArray(), ProtocolCodec::encode("OSCP", "LENG", 3750));
+        QCOMPARE(writes.last().at(0).toByteArray(), QByteArray("OSCP:XCHN:---1;"));
+        QCOMPARE(module.config->dataLength, 3750);
+        module.parseData(frame(1));
+        QCOMPARE(module.history.size(), 0);
+        module.parseData("X_OK");
+        QVERIFY(module.samplingActive);
+        QCOMPARE(writes.last().at(0).toByteArray(), QByteArray("OSCP:STRT;"));
+        trigger->clickedInternal(7);
+        QCOMPARE(writes.last().at(0).toByteArray(), QByteArray("OSCP:TRCH:8CH_;"));
+        auto sparse = frame(123, 1000, 12, 5);
+        sparse[4 * 28 + 18] = 8;
+        module.parseData(sparse);
+        QCOMPARE(module.history.size(), 1);
+        QCOMPARE(module.scopeData.size(), 8);
+        module.updateCustomSamplingFreq(5000000);
+        QCOMPARE(writes.last().at(0).toByteArray(), ProtocolCodec::encode("OSCP", "FREQ", 2700000));
+        auto *historyStatus = window->findChild<QLabel *>("scopeTopHistoryStatus");
+        QVERIFY(historyStatus);
+        lastPin->setSelected(1);
+        QCOMPARE(writes.last().at(0).toByteArray(), QByteArray("OSCP:XCHN:---A;"));
+        // A remap keeps the last capture on screen and the acquisition shown as running.
+        QCOMPARE(module.history.size(), 1);
+        QCOMPARE(module.scopeData.size(), 8);
+        QVERIFY(!module.scopeData[7].isEmpty());
+        QCOMPARE(historyStatus->text(), QString("History: 1/1"));
+        module.parseData("X_OK");
+        QVERIFY(module.samplingActive);
+        QCOMPARE(module.getGpioMaskA(), 1u << 6);
+        QCOMPARE(module.getGpioMaskB(), 0x4001u);
+        lastPin->setSelected(0);
+        QVERIFY(module.mappingTimeout.isActive());
+        module.stopSampling();
+        module.parseData("X_OK");
+        QVERIFY(!module.samplingActive);
+        toggle->setLeft();
+        QCOMPARE(writes.last().at(0).toByteArray(), QByteArray("OSCP:XCHN:----;"));
+        module.parseData("X_OK");
+        QVERIFY(!module.samplingActive);
+        QCOMPARE(module.history.size(), 1);
+        QCOMPARE(historyStatus->text(), QString("1/1 (stopped)"));
+        QCOMPARE(module.config->triggerChannelIndex, 0);
+        QCOMPARE(module.config->dataLength, 30000);
+        QCOMPARE(window->enabledChannelMask(), 1);
+        QCOMPARE(module.getGpioMaskA(), 0u);
+        toggle->setRight();
+        channels->setChecked(true, 4);
+        channels->clickedInternal(4);
+        QVERIFY(module.mappingTimeout.isActive());
+        module.parseData("X_OK");
+        WidgetSelection *sixthPin = nullptr;
+        for (auto *selector : window->findChildren<WidgetSelection *>())
+            if (selector->accessibleName().startsWith("CH6")) sixthPin = selector;
+        QVERIFY(sixthPin);
+        sixthPin->setSelected(0); // PC2 already belongs to CH5.
+        writes.clear();
+        channels->setChecked(true, 5);
+        channels->clickedInternal(5);
+        QCOMPARE(window->enabledChannelMask(), 0x11);
+        QVERIFY(writes.isEmpty());
+        sixthPin->setSelected(1);
+        channels->setChecked(true, 5);
+        channels->clickedInternal(5);
+        QCOMPARE(writes.last().at(0).toByteArray(), QByteArray("OSCP:XCHN:26--;"));
+        module.mappingTimeout.setInterval(1);
+        QTRY_VERIFY(!module.mappingTimeout.isActive());
+        QVERIFY(!module.samplingActive);
+        QVERIFY(toggle->isCheckedLeft());
+        QCOMPARE(window->enabledChannelMask(), 1);
+        module.parseData("X_OK");
+        QVERIFY(!module.samplingActive);
+        module.parseData("CFG_" + specification(false));
+        QVERIFY(toggle->isHidden());
+        QVERIFY(!channels->isButtonAvailable(7));
     }
 
     void rejectIncompleteFrames()

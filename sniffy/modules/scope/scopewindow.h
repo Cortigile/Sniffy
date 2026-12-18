@@ -26,6 +26,8 @@
 #endif
 
 #include "scopedefs.h"
+#include "scopespec.h"
+#include <functional>
 #include <limits>
 
 // Lightweight FFT enum definitions (avoid including full fftengine in header)
@@ -78,6 +80,10 @@ public:
     void triggerCaptured();
     void setRealSamplingRateAndLlength(int smpl, int len);
     void setNumChannels(int channels);
+    void configureInputs(const ScopeSpec *spec);
+    QList<ScopeInput> selectedExtraInputs() const;
+    std::function<QString(const ScopeInput &)> pinConflict;
+    void setMappingPending(bool pending, const QString &error = {});
     int enabledChannelMask() const;
     std::optional<ScopeVoltageRange> voltageRange() const;
     void setLiveVoltageRange(ScopeVoltageRange range);
@@ -206,6 +212,9 @@ private:
     int xyChannelX = 0;
     int xyChannelY = 1;
     int numChannels = 0;
+    const ScopeSpec *inputSpec = nullptr;
+    int lastMask = 1;
+    QList<int> lastSelectors;
     
     qreal savedMinX = -0.1;
     qreal savedMaxX = 0.1;

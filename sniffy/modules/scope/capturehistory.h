@@ -25,10 +25,12 @@ struct ScopeCapture
     qreal zoom = 1;
     int triggerChannel = 0;
     int triggerLevel = 0;
+    QByteArray inputMapping;
 
     static std::optional<ScopeCapture> decode(const QByteArray &data, float pretrigger,
                                                QString &error,
-                                               std::optional<ScopeVoltageRange> voltageRange = std::nullopt);
+                                               std::optional<ScopeVoltageRange> voltageRange = std::nullopt,
+                                               unsigned expectedMask = 0);
     bool compatibleWith(const ScopeCapture &other) const;
 };
 
@@ -38,6 +40,7 @@ public:
     static constexpr int Capacity = 128;
     void append(ScopeCapture capture);
     void resetAverage();
+    void clear() { captures.clear(); resetAverage(); }
     void setAverageWindow(int window);
     int size() const { return static_cast<int>(captures.size()); }
     int averageCount() const { return count; }

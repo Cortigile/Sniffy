@@ -42,6 +42,8 @@ Metadata-only updates preserve in-flight request contexts, and the initial board
 renewal includes versions from the parsed specification.
 Demo firmware (a board reporting `FLAV:DEMO` in its specification) is checked to skip the token,
 the server enrollment and every reopen, with or without a cached login, and to be forgotten on disconnect.
+A token rejected by licensed firmware (`ERR_` such as `0xF012`, firmware licensed for another MCU UID) is checked
+to open the board in demo mode and show one popup that names the reason.
 The demo flash path of `FirmwareManager` (public `sniffy_fw_demo.php`, no UID in the request, a manifest
 without `flavor: "demo"` rejected, a binary without `X-Sniffy-Firmware-Flavor: demo` rejected and never cached)
 runs against a fake network in the same test.
@@ -66,6 +68,12 @@ The Qt, compiler-runtime, libusb, and ST-Link DLL directories must be on `PATH` 
 Windows. Tests run offscreen without a connected board and cover the 128-capture
 limit, raw-data preservation, rolling averages and eviction, sampling/geometry
 resets, complete-frame validation, history navigation, and acquisition pause/resume.
+EX fixtures cover full eight-channel and sparse CH8 frames at both resolutions,
+Math migration, C562RE grouped memory limits, pin conflicts, triggering, remapping
+without clearing the displayed capture, CH5-CH8 measurement-button colors
+and stop/timeout recovery. The frequency-analysis suite also exercises a six-channel
+scope configuration and pin release on handoff with an injected transport, so
+discovery waits cannot open a physically attached board.
 History navigation also checks the top-slider arrow buttons, their placement and end-of-history
 enabled states, and synchronization with the Adv tab controls.
 The adjacent capture-position label is checked before the first capture, during live acquisition
@@ -114,6 +122,9 @@ and ST-Link DLL directories on `PATH` on Windows. The offscreen tests cover line
 and exponential saw/up-down sweep values, endpoints and per-leg timing, independent
 channel updates, CH1-master synchronization, the shared firmware sampling-frequency
 command, timer shutdown, vertical Sweep-tab layout, and saved-session compatibility.
+The three-channel DAC fixture checks a full 1,666-sample upload per channel,
+independent CH3 rate updates, CH1 sync, and switching back to two channels.
+Voltage-source fixtures check the legacy packed pair and optional `VOUT:DAC3` frame.
 No connected board is required. Actual phase stability and DAC/PWM timing still
 require hardware measurements.
 

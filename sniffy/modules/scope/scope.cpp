@@ -1,4 +1,5 @@
 #include "scope.h"
+#include <QSignalBlocker>
 
 Scope::Scope(QObject *parent) : AbstractModule(parent)
 {
@@ -18,6 +19,18 @@ Scope::Scope(QObject *parent) : AbstractModule(parent)
 
     scopeData.clear();
     timeAndMemoryHandle = new TimeBaseAndMemory(config,this);
+    mappingTimeout.setSingleShot(true);
+    connect(&mappingTimeout, &QTimer::timeout, this, [this] {
+        qWarning() << "[Scope] Timed out waiting for X_OK; restoring base inputs";
+        stopSampling();
+        inputMapping = "----";
+        captureMask = 0;
+        updatePinReservation({}, 0);
+        scpWindow->configureInputs(specification);
+        writeConfiguration();
+        scpWindow->setMappingPending(false, tr("Input change not acknowledged. Acquisition stopped."));
+        scpWindow->singleSamplingDone();
+    });
 
     //connect signals from GUI into scope
     connect(scpWindow, &ScopeWindow::timeBaseChanged,this,&Scope::updateTimebase);
@@ -57,10 +70,27 @@ void Scope::parseData(QByteArray data){
     QByteArray dataHeader = data.left(4);
 
     if(dataHeader==Commands::CONFIG){
+        if (captureMask || mappingTimeout.isActive()) stopModule();
         data.remove(0,4);
         moduleSpecification->parseSpecification(data);
+        mappingTimeout.stop();
+        inputMapping = "----";
+        captureMask = 0;
+        clearCaptures();
+        scpWindow->configureInputs(specification);
+        if (!specification->maxADCChannels) return;
         showModuleControl();
         buildModuleDescription(specification);
+
+    }else if(dataHeader == Commands::SCOPE_EXTRA_APPLIED){
+        if (!mappingTimeout.isActive()) return;
+        mappingTimeout.stop();
+        scpWindow->setMappingPending(false);
+        if (!captureMask) setNumberOfChannels(config->numberOfChannels);
+        setDataLength(config->dataLength);
+        setSamplingFrequency(config->requestedSamplingRate);
+        setTriggerChannel(config->triggerChannelIndex);
+        if (resumeAfterMapping) startSampling();
 
     }else if(dataHeader==Commands::SAMPLING){
         if(samplingActive && !browsingHistory){
@@ -75,11 +105,13 @@ void Scope::parseData(QByteArray data){
         if (!samplingActive || browsingHistory)
             return;
         QString error;
-        auto capture = ScopeCapture::decode(data, config->pretriggerPercent, error, scpWindow->voltageRange());
+        auto capture = ScopeCapture::decode(data, config->pretriggerPercent, error,
+                                            scpWindow->voltageRange(), captureMask);
         if (!capture) {
             qWarning() << "[Scope][parseData]" << error;
             return;
         }
+        capture->inputMapping = inputMapping;
         config->realSamplingRate = capture->samplingRate;
         config->ADCresolution = capture->resolution;
         config->numberOfChannelsReceived = capture->channels.size();
@@ -110,13 +142,13 @@ void Scope::parseData(QByteArray data){
 }
 
 void Scope::writeConfiguration(){
-    scpWindow->restoreGUIAfterStartup();
-    scpWindow->setNumChannels(specification->maxADCChannels);
-    scpWindow->setRealSamplingRateAndLlength(config->realSamplingRate,config->dataLength);
-
+    if (!specification->maxADCChannels) return;
+    timeAndMemoryHandle->setMaxParams(specification->memorySize,
+        specification->maxADCChannels + specification->extraInputs.size(), specification->scanGroups);
     comm->write(moduleCommandPrefix+":"+cmd->SCOPE_ADC_CHANNEL_DEAFULT+";");
-
-    timeAndMemoryHandle->setMaxParams(specification->memorySize,specification->maxADCChannels);
+    scpWindow->setNumChannels(specification->maxADCChannels);
+    scpWindow->restoreGUIAfterStartup();
+    scpWindow->setRealSamplingRateAndLlength(config->realSamplingRate,config->dataLength);
 
     setResolution(config->ADCresolution);
     setDataLength(config->dataLength);
@@ -144,6 +176,18 @@ Scope::~Scope(){
 
 void Scope::stopModule(){
     stopSampling();
+    mappingTimeout.stop();
+    if (captureMask && comm) {
+        comm->write(cmd->SCOPE, cmd->SCOPE_ADC_CHANNEL_DEAFULT);
+        updatePinReservation({}, 0);
+        clearCaptures();
+    }
+    if (!specification->extraInputs.isEmpty()) {
+        inputMapping = "----";
+        captureMask = 0;
+        scpWindow->configureInputs(specification);
+        specification->applyExtraPins({}, 0);
+    }
     measCalc->exit();
     mathCalc->exit();
     FFTCalc->exit();
@@ -162,7 +206,8 @@ QWidget* Scope::getWidget(){
 void Scope::updateHistoryControls()
 {
     scpWindow->setHistoryState(history.size(), historyIndex, browsingHistory,
-                              history.averageCount(), history.averageWindow(), samplingActive);
+                              history.averageCount(), history.averageWindow(),
+                              samplingActive || (mappingTimeout.isActive() && resumeAfterMapping));
 }
 
 void Scope::displayCapture(int index, bool averaged)
@@ -182,7 +227,8 @@ void Scope::displayCapture(int index, bool averaged)
                                       capture.channels.first().last().x(), capture.zoom);
     measCalc->calculate(scopeData, config->scopeMeasList, displayedSamplingRate);
     mathCalc->calculate(scopeData, displayedSamplingRate, mathExpression);
-    if (FFTlength != 0 && FFTChannelIndex >= 0 && FFTChannelIndex < scopeData.size())
+    if (FFTlength != 0 && FFTChannelIndex >= 0 && FFTChannelIndex < scopeData.size() &&
+        !scopeData[FFTChannelIndex].isEmpty())
         FFTCalc->calculate(scopeData.at(FFTChannelIndex), FFTwindow, FFTtype, FFTlength, true, displayedSamplingRate);
     else if (FFTlength != 0)
         scpWindow->updateFFTchart({}, displayedSamplingRate / 2.0);
@@ -280,7 +326,7 @@ void Scope::updateTriggerChannel(int index){
     if (config->triggerChannelIndex != index)
         resetAverage();
     config->triggerChannelIndex=index;
-    setTriggerChannel(index);
+    if (!mappingTimeout.isActive()) setTriggerChannel(index);
 }
 void Scope::updateMemoryPolicy(int memPolicyIndex){
     timeAndMemoryHandle->setMemoryPolicy((MemoryPolicy)memPolicyIndex);
@@ -293,14 +339,84 @@ void Scope::updateMemoryCustomLength(int length)
 
 void Scope::updateResolution(int resolution)
 {
+    if (captureMask && resolution > config->ADCresolution &&
+        config->requestedSamplingRate > specification->pairedRate12)
+        setSamplingFrequency(specification->pairedRate12);
     timeAndMemoryHandle->setDataResolution(resolution);
 }
 
 void Scope::updateChannelsEnable(int buttonStatus){
+    if (mappingTimeout.isActive()) return;
+    const auto inputs = scpWindow->selectedExtraInputs();
+    QByteArray mapping("----");
+    for (int group = 0; group < inputs.size(); ++group)
+        if (buttonStatus & (1 << (specification->maxADCChannels + group)))
+            mapping[group] = "0123456789ABCDEF"[inputs[group].selector];
+    if (mapping != inputMapping) {
+        applyMapping(mapping, buttonStatus);
+        return;
+    }
+    if (!specification->extraInputs.isEmpty())
+        specification->applyExtraPins(inputs, buttonStatus);
     if (history.size() > 0)
         displayCapture(historyIndex, !browsingHistory);
-    timeAndMemoryHandle->setNumOfChannels(fmax(log2(buttonStatus),0)+1);
+    if (!captureMask)
+        timeAndMemoryHandle->setNumOfChannels(32 - qCountLeadingZeroBits(unsigned(qMax(buttonStatus, 1))));
     notifyActivePinFunctionsChanged();
+}
+
+void Scope::updatePinReservation(const QList<ScopeInput> &inputs, int enabled)
+{
+    if (isActive()) emit releaseConflictingModules(moduleName, getResources());
+    specification->applyExtraPins(inputs, enabled);
+    auto pins = reportedPinFunctions().mid(0, specification->maxADCChannels);
+    for (int i = 0; i < inputs.size(); ++i) {
+        const int channel = specification->maxADCChannels + i;
+        if (enabled & (1 << channel))
+            pins.append({inputs[i].name(), "CH" + QString::number(channel + 1), "scope"});
+    }
+    showModulePinFunctions(moduleName, pins);
+    if (isActive()) emit blockConflictingModules(moduleName, getResources());
+}
+
+void Scope::clearCaptures()
+{
+    history.clear();
+    historyIndex = -1;
+    browsingHistory = false;
+    scopeData.clear();
+    scpWindow->showDataTraces({}, config->timeBase, 0);
+    scpWindow->updateMath({});
+    scpWindow->updateFFTchart({}, qMax(1, displayedSamplingRate / 2));
+    scpWindow->updateMeasurement({});
+    updateHistoryControls();
+}
+
+void Scope::applyMapping(const QByteArray &mapping, int enabled)
+{
+    // XCHN is accepted only while stopped. Like an ordinary channel change, keep the last
+    // capture and the run state on screen; frames are ignored until X_OK.
+    resumeAfterMapping = samplingActive;
+    samplingActive = false;
+    comm->write(cmd->SCOPE+":"+cmd->STOP+";");
+    mappingTimeout.start(2500);
+    updatePinReservation(scpWindow->selectedExtraInputs(), enabled);
+
+    const int base = specification->maxADCChannels;
+    inputMapping = mapping;
+    captureMask = mapping == "----" ? 0u : unsigned(enabled | ((1 << base) - 1));
+    if (history.size() > 0)
+        displayCapture(historyIndex, !browsingHistory);
+    const int count = captureMask ? 2 * base : 32 - qCountLeadingZeroBits(unsigned(qMax(enabled, 1)));
+    const int oldLength = config->dataLength;
+    {
+        const QSignalBlocker blocker(timeAndMemoryHandle);
+        timeAndMemoryHandle->setNumOfChannels(count);
+    }
+    // Shrink before the MCU partitions its buffer; expand only after X_OK.
+    if (config->dataLength < oldLength) setDataLength(config->dataLength);
+    scpWindow->setMappingPending(true);
+    comm->write(cmd->SCOPE, cmd->SCOPE_EXTRA_INPUTS, mapping);
 }
 
 void Scope::addMeasurement(Measurement *m){
@@ -355,20 +471,19 @@ QList<PinFunctionInfo> Scope::activePinFunctions() const
 {
     QList<PinFunctionInfo> activeFunctions;
     const int channelMask = scpWindow ? scpWindow->enabledChannelMask() : 0;
-    const QList<PinFunctionInfo> &functions = reportedPinFunctions();
-    for(int channelIndex = 0; channelIndex < functions.size() && channelIndex < MAX_SCOPE_CHANNELS; ++channelIndex){
-        if(channelMask & (1 << channelIndex))
-            activeFunctions.append(functions.at(channelIndex));
-    }
+    for (int i = 0; i < MAX_SCOPE_CHANNELS; ++i)
+        if ((channelMask & (1 << i)) && !specification->channelPins[i].isEmpty())
+            activeFunctions.append({specification->channelPins[i], "CH" + QString::number(i + 1), "scope"});
     return activeFunctions;
 }
 
 void Scope::updateMeasurement(QList<Measurement*> m){
-    scpWindow->updateMeasurement(m);
+    if (!scopeData.isEmpty()) scpWindow->updateMeasurement(m);
 }
 
 void Scope::updateMath(int errorPosition)
 {
+    if (scopeData.isEmpty()) return;
     scpWindow->updateMath(mathCalc->getCalculatedMathTrace());
     scpWindow->mathError(errorPosition);
 }
@@ -386,17 +501,19 @@ void Scope::updateFFTConfig(int length, FFTWindow window, FFTType type, int chan
     FFTtype = type;
     FFTChannelIndex = channelIndex;
 
-    if(FFTlength !=0 && FFTChannelIndex >= 0 && scopeData.size()>FFTChannelIndex){
+    if(FFTlength !=0 && FFTChannelIndex >= 0 && scopeData.size()>FFTChannelIndex && !scopeData[FFTChannelIndex].isEmpty()){
     FFTCalc->calculate(scopeData.at(FFTChannelIndex),FFTwindow,FFTtype,FFTlength,true,displayedSamplingRate);
     }
 }
 
 void Scope::updateFFT()
 {
+    if (scopeData.isEmpty()) return;
     scpWindow->updateFFTchart(FFTCalc->getProcessedData(), FFTCalc->getMaxFrequency());
 }
 
 void Scope::stopSampling(){
+    if (mappingTimeout.isActive()) resumeAfterMapping = false;
     samplingActive = false;
     // The application can close before board authentication has wired the modules.
     if (comm)
@@ -407,6 +524,10 @@ void Scope::stopSampling(){
 }
 
 void Scope::startSampling(){
+    if (mappingTimeout.isActive()) {
+        resumeAfterMapping = true;
+        return;
+    }
     samplingActive = true;
     comm->write(cmd->SCOPE+":"+cmd->START+";");
     if(config->triggerMode == ScopeTriggerMode::TRIG_SINGLE)
@@ -451,14 +572,11 @@ void Scope::setResolution(int res)
 
 
 void Scope::setTriggerChannel(int chan){
-    if(chan==0)
-        comm->write(cmd->SCOPE+":"+cmd->SCOPE_TRIG_CHANNEL+":"+cmd->CHANNELS_1+";");
-    if(chan==1)
-        comm->write(cmd->SCOPE+":"+cmd->SCOPE_TRIG_CHANNEL+":"+cmd->CHANNELS_2+";");
-    if(chan==2)
-        comm->write(cmd->SCOPE+":"+cmd->SCOPE_TRIG_CHANNEL+":"+cmd->CHANNELS_3+";");
-    if(chan==3)
-        comm->write(cmd->SCOPE+":"+cmd->SCOPE_TRIG_CHANNEL+":"+cmd->CHANNELS_4+";");
+    if (chan < 0 || chan >= MAX_SCOPE_CHANNELS) {
+        qWarning() << "Invalid scope trigger index" << chan;
+        return;
+    }
+    comm->write(cmd->SCOPE, cmd->SCOPE_TRIG_CHANNEL, QByteArray::number(chan + 1) + "CH_");
 }
 
 void Scope::setTriggerMode(ScopeTriggerMode mode){
@@ -498,6 +616,8 @@ void Scope::setTriggerEdge(ScopeTriggerEdge edge){
 
 void Scope::setSamplingFrequency(int samplingRate){
     resetAverage();
+    if (captureMask)
+        samplingRate = qMin(samplingRate, config->ADCresolution > 8 ? specification->pairedRate12 : specification->pairedRate8);
     comm->write(cmd->SCOPE,cmd->SAMPLING_FREQ,samplingRate);
 }
 

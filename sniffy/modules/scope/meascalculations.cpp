@@ -63,8 +63,11 @@ void MeasCalculations::run()
         for (Measurement* m : meas) {
             qint8 channelIndex = m->getChannelIndex();
 
-            if(channelIndex>=data.length() && m->getType()!=MeasurementType::PHASE){
+            if(m->getType()!=MeasurementType::PHASE &&
+               (channelIndex < 0 || channelIndex >= data.length() || data[channelIndex].isEmpty())){
                 m->setLabel("N/A");
+                m->setValueString({});
+                m->setValue(qQNaN());
                 continue;
             }
 
@@ -135,8 +138,11 @@ void MeasCalculations::run()
             case MeasurementType::PHASE:
                 channA = m->getChannelIndex()/10;
                 channB = m->getChannelIndex()%10;
-                if(channA >= data.length() || channB >= data.length()){
+                if(channA < 0 || channB < 0 || channA >= data.length() || channB >= data.length() ||
+                   data[channA].isEmpty() || data[channB].isEmpty()){
                     m->setLabel("N/A");
+                    m->setValueString({});
+                    m->setValue(qQNaN());
                     break;
                 }else{
                     m->setLabel("Phase ("+QString::number(channA+1)+"->"+QString::number(channB+1)+")");

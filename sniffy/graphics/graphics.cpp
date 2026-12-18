@@ -112,6 +112,8 @@ QString getChannelColor(int channelIndex){
         return QString();
     }
     if(channelIndex < 0) channelIndex = 0;
+    if(channelIndex == TOP_CHANNEL_COLOR_INDEX + 1)
+        return cachedPalette.textAll;
     if(channelIndex > TOP_CHANNEL_COLOR_INDEX)
         return theme->getChannelColor(TOP_CHANNEL_COLOR_INDEX);
     return theme->getChannelColor(channelIndex);

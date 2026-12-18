@@ -13,6 +13,7 @@
 #include "gui/widgetlabel.h"
 #include "gui/widgetswitch.h"
 #include "gui/widgettextinput.h"
+#include "gui/widgetselection.h"
 
 class PanelAdvanced  : public QObject
 {
@@ -21,6 +22,10 @@ public:
     std::optional<ScopeVoltageRange> voltageRange() const { return customVoltageRange; }
 
     WidgetButtons *resolutionButtons;
+    WidgetSwitch *extraChannels;
+    QVBoxLayout *pinLayout;
+    QList<WidgetSelection *> pinSelectors;
+    WidgetLabel *scanInfo;
     WidgetButtons *modeButtons;
     WidgetButtons *channelXButtons;
     WidgetButtons *channelYButtons;
