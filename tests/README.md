@@ -96,9 +96,15 @@ control synchronization, voltage scale/offset conversion, and panning away from 
 They also check the extra significant
 digit in difference/frequency readings, SI prefixes, and equal-cursor frequency handling.
 Stable-trigger noise reduction and physical stop/resume timing still need board testing.
-On Windows, run `scope_tests.exe -platform windows firstChartKeepsNativeWindow openGLWaitsForVisiblePlotArea`
-to check that the first accelerated chart preserves the native window handle and that collapsed
-charts wait for a visible plot before enabling OpenGL. The offscreen plugin cannot test that transition.
+
+Run the OpenGL checks on a native desktop, not with the offscreen plugin. They verify that the
+first accelerated chart preserves the native window handle and that collapsed charts wait for
+a visible plot before enabling OpenGL. Use the command matching your session:
+
+- Windows: `scope_tests.exe -platform windows firstChartKeepsNativeWindow openGLWaitsForVisiblePlotArea`
+- Linux (X11): `./scope_tests -platform xcb firstChartKeepsNativeWindow openGLWaitsForVisiblePlotArea`
+- Linux (Wayland): `./scope_tests -platform wayland firstChartKeepsNativeWindow openGLWaitsForVisiblePlotArea`
+- macOS: `./scope_tests -platform cocoa firstChartKeepsNativeWindow openGLWaitsForVisiblePlotArea`
 
 ## Voltmeter
 

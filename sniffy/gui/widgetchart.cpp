@@ -1,7 +1,7 @@
 #include "widgetchart.h"
 #include "ui_widgetchart.h"
 #include <QTimer>
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
 #include <QGuiApplication>
 #include <QOpenGLWidget>
 #endif
@@ -9,10 +9,12 @@
 
 void widgetChart::prepareWindowForCharts(QWidget *window)
 {
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
     // Qt 6.4+ recreates a visible raster window when its first OpenGL child appears.
     // Request the surface before show(), without creating GL contexts for hidden charts.
-    if (QGuiApplication::platformName() == "windows") {
+    const QString platform = QGuiApplication::platformName();
+    if (platform == "windows" || platform == "xcb" || platform.startsWith("wayland")
+        || platform == "cocoa") {
         auto *surface = new QOpenGLWidget(window);
         surface->hide();
     }

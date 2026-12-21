@@ -159,18 +159,14 @@ void WidgetControlModule::updateIcon(){
                      status == ModuleStatus::WAIT_EVENT ||
                      status == ModuleStatus::HIDDEN_WAIT_EVENT);
 
-    QColor normalColor = isActive ? QColor(Graphics::palette().moduleActiveText)
-                                  : QColor(Graphics::palette().textAll);
-    QColor disabledColor = Graphics::palette().moduleDisabledTint.isEmpty()
-                             ? QColor(Graphics::palette().componentDisabled)
-                             : QColor(Graphics::palette().moduleDisabledTint);
-
-    // Hover color: active modules keep moduleActiveText; inactive modules
-    // use moduleHoverText if the theme defines it, otherwise stay at normalColor.
-    QColor hoverColor = isActive ? QColor(Graphics::palette().moduleActiveText)
-                                 : (Graphics::palette().moduleHoverText.isEmpty()
-                                        ? normalColor
-                                        : QColor(Graphics::palette().moduleHoverText));
+    const auto &palette = Graphics::palette();
+    const QString &activeTint = palette.moduleActiveTint.isEmpty()
+                                   ? palette.moduleActiveText : palette.moduleActiveTint;
+    QColor normalColor(isActive ? activeTint : palette.textAll);
+    QColor disabledColor(palette.moduleDisabledTint.isEmpty()
+                             ? palette.componentDisabled : palette.moduleDisabledTint);
+    QColor hoverColor = isActive || palette.moduleHoverText.isEmpty()
+                            ? normalColor : QColor(palette.moduleHoverText);
 
     icon = QIcon();
     icon.addPixmap(Graphics::tintedPixmap(iconURI, normalColor), QIcon::Normal);

@@ -8,6 +8,7 @@
 #include <QIODevice>
 #include <QSlider>
 #include <QSplitter>
+#include <QWindow>
 #include <QStyleOptionSlider>
 #include <QGraphicsScene>
 #include "gui/widgetdialrange.h"
@@ -337,8 +338,10 @@ private slots:
 
     void firstChartKeepsNativeWindow()
     {
-        if (QGuiApplication::platformName() != "windows")
-            QSKIP("Requires the native Windows platform plugin");
+        const QString platform = QGuiApplication::platformName();
+        if (platform != "windows" && platform != "xcb" && !platform.startsWith("wayland")
+            && platform != "cocoa")
+            QSKIP("Requires a Windows, X11, Wayland or macOS desktop");
 
         QMainWindow window;
         widgetChart::prepareWindowForCharts(&window);
@@ -349,6 +352,7 @@ private slots:
         window.resize(800, 500);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QCOMPARE(window.windowHandle()->surfaceType(), QSurface::OpenGLSurface);
         const WId original = window.winId();
         QVERIFY(!chart->getChart()->series().first()->useOpenGL());
         dock.show();

@@ -153,10 +153,10 @@ QProgressBar::chunk{width: 20px;background-color: #FF%1;}"
 "QPushButton{background-color:" DAWN_WINDOW_APP ";qproperty-iconSize: 12px;padding: 5px}"
 
 #define DAWN_STYLE_MODULE_BUTTON \
-"QPushButton{text-align:left; border: 3px solid " DAWN_WINDOW_WIDGET "; border-radius:2px;qproperty-iconSize: 35px;}\
-QPushButton:hover{text-align:left; border: 3px solid " DAWN_WINDOW_WIDGET ";background:" DAWN_WINDOW_CONTROL_HOVER ";color: #dcdde0;}\
-QPushButton:checked{text-align:left; border: 3px solid " DAWN_WINDOW_WIDGET ";background: #11FFFFFF;}\
-QPushButton:checked:hover{text-align:left; border: 3px solid " DAWN_WINDOW_WIDGET "; background:" DAWN_WINDOW_CONTROL_HOVER ";}"
+"QPushButton{text-align:left;border:none;border-left:3px solid transparent;border-radius:0px;padding-left:4px;qproperty-iconSize:30px;}\
+QPushButton:hover{background:" DAWN_WINDOW_CONTROL_HOVER ";color:" DAWN_TEXT_COMPONENT ";}\
+QPushButton:checked{border-left-color:" DAWN_YELLOW ";background: #11FFFFFF;}\
+QPushButton:checked:hover{background:" DAWN_WINDOW_CONTROL_HOVER ";}"
 
 #define DAWN_STYLE_HOLD_BUTTON \
 "QPushButton{font-weight:bold;padding-top: 0px;padding-bottom:1px;padding-left:0px;padding-right:0px;font-size:10px;}\

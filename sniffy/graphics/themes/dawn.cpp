@@ -42,6 +42,7 @@ ThemePalette Dawn::buildPalette(){
     p.running = DAWN_RUNNING;
     p.unused = DAWN_UNUSED;
     p.moduleActiveText = DAWN_YELLOW;
+    p.moduleActiveTint = DAWN_TEXT_ALL;
     p.stylePushButton = DAWN_STYLE_PUSH_BUTTON;
     p.styleCheckButton = DAWN_STYLE_CHECK_BUTTON;
     p.styleProgressBar = DAWN_STYLE_PROGRESS_BAR;

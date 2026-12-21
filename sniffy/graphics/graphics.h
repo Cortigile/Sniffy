@@ -44,6 +44,7 @@ struct ThemePalette {
     QString unused;
     QString moduleActiveText; // text color for checked/active module button
     QString moduleHoverText;  // text color for hovered module button (empty = no change)
+    QString moduleActiveTint; // icon tint for active modules (empty = use moduleActiveText)
     QString moduleDisabledTint; // icon tint for disabled/locked modules (empty = use componentDisabled)
     QString accent; // selection marker in navigation lists (empty = use warning)
     QString border; // hairline frames around panels in dialogs (empty = use textLabel)
