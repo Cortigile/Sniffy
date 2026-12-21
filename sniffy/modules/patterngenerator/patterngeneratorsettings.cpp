@@ -11,6 +11,11 @@ PatternGeneratorSettings::PatternGeneratorSettings(QVBoxLayout *destination, Pat
     buttonStart->setObjectName("buttonPattGenStart");
     destination->addWidget(buttonStart);
 
+    switchLiveUpdate = new WidgetSwitch(parent, "Off", "On", "Live update");
+    switchLiveUpdate->setObjectName("switchPattGenLiveUpdate");
+    switchLiveUpdate->setToolTip("Apply edits while running. Uploading new pattern data briefly pauses the output.");
+    destination->addWidget(switchLiveUpdate);
+
     WidgetSeparator *sepPatternSelection = new WidgetSeparator(parent, "Pattern selection");    
     destination->addWidget(sepPatternSelection);
 
@@ -582,6 +587,12 @@ void PatternGeneratorSettings::showComponents(int pattIndex, bool visible)
 void PatternGeneratorSettings::enableGuiComponents(bool enable)
 {
     comboPatternSelection->setEnabled(enable);
-    patternArea[config->pattIndex]->setEnabled(enable);
+    for (QWidget *area : patternArea)
+        area->setEnabled(enable);
     buttonSetDefault->setEnabled(enable);
+}
+
+bool PatternGeneratorSettings::isLiveUpdateEnabled() const
+{
+    return switchLiveUpdate && switchLiveUpdate->isCheckedRight();
 }

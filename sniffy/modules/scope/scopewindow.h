@@ -215,6 +215,7 @@ private:
     const ScopeSpec *inputSpec = nullptr;
     int lastMask = 1;
     QList<int> lastSelectors;
+    QString extraInputConflict(int mask, int *channel = nullptr) const;
     
     qreal savedMinX = -0.1;
     qreal savedMaxX = 0.1;

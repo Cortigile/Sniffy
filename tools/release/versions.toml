@@ -8,4 +8,4 @@ version = "1.4.0"
 protocol_version = "3"
 
 [mcp]
-version = "1.0.2"
+version = "1.0.3"

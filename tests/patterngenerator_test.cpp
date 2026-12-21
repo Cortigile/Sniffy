@@ -19,6 +19,59 @@ private slots:
         Graphics::setTheme(0);
     }
 
+    void switchingOffCancelsQueuedLiveUpdate()
+    {
+        PatternGeneratorConfig config;
+        PatternGeneratorWindow window(&config);
+        window.restoreGUIAfterStartup();
+        auto *settings = window.settings;
+        QSignalSpy updates(&window, &PatternGeneratorWindow::updateGenerator);
+        QSignalSpy openDrain(&window, &PatternGeneratorWindow::i2cSelected);
+
+        settings->buttonStart->clicked(0);
+        window.setGeneratorState(false);
+        QVERIFY(!settings->comboPatternSelection->isEnabled());
+        settings->switchLiveUpdate->setRight();
+        QVERIFY(settings->comboPatternSelection->isEnabled());
+        settings->comboPatternSelection->setSelected(settings->getPatternList().indexOf("I2C"));
+        settings->switchLiveUpdate->setLeft();
+        QTest::qWait(2 * PATT_LIVE_UPDATE_INTERVAL_MS);
+        QCOMPARE(updates.size(), 0);
+        QCOMPARE(openDrain.size(), 0);
+        QVERIFY(!settings->comboPatternSelection->isEnabled());
+
+        settings->switchLiveUpdate->setRight();
+        QTRY_COMPARE(updates.size(), 1);
+    }
+
+    void liveEditsDuringUpload_data()
+    {
+        QTest::addColumn<bool>("cancel");
+        QTest::newRow("apply latest edit") << false;
+        QTest::newRow("switch off before completion") << true;
+    }
+
+    void liveEditsDuringUpload()
+    {
+        QFETCH(bool, cancel);
+        PatternGeneratorConfig config;
+        PatternGeneratorWindow window(&config);
+        window.restoreGUIAfterStartup();
+        auto *settings = window.settings;
+        QSignalSpy updates(&window, &PatternGeneratorWindow::updateGenerator);
+
+        settings->switchLiveUpdate->setRight();
+        settings->buttonStart->clicked(0);
+        settings->dialUserDefFreq->setRealValue(2000);
+        settings->dialUserDefLength->setRealValue(16);
+        QTest::qWait(2 * PATT_LIVE_UPDATE_INTERVAL_MS);
+        QCOMPARE(updates.size(), 0);
+        if (cancel)
+            settings->switchLiveUpdate->setLeft();
+        window.setGeneratorState(false);
+        QCOMPARE(updates.size(), cancel ? 0 : 1);
+    }
+
     void lengthChangesPreserveAllChannelEdits()
     {
         PatternGeneratorPatterns patterns;

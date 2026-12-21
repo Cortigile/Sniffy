@@ -2,6 +2,7 @@
 #define STATEHELPER_H
 
 #include <QByteArray>
+#include <QObject>
 #include <QString>
 #include <QVariant>
 #include <QPoint>
@@ -9,6 +10,11 @@
 #include <QRect>
 
 namespace StateHelper {
+
+// Module layouts skip widgets marked session-only instead of warning about their missing name.
+inline constexpr char sessionOnlyProperty[] = "sniffySessionOnly";
+inline void markSessionOnly(QObject *object){ object->setObjectName(QString()); object->setProperty(sessionOnlyProperty, true); }
+inline bool isSessionOnly(const QObject *object){ return object->property(sessionOnlyProperty).toBool(); }
 
 // Serialize integral (including enum) types
 template<typename T,

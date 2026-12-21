@@ -19,10 +19,11 @@ ToastWidget::ToastWidget(QWidget *parent) : QWidget(parent)
     layout->setSpacing(10);
 
     label = new QLabel(this);
-    label->setStyleSheet(QString("color: %1; background-color: %2 C8; border: none;").arg(pal.textAll,pal.backgroundButton));
-    QGraphicsOpacityEffect *effect = new QGraphicsOpacityEffect();
-    effect->setOpacity(0.8); // 0.0 to 1.0
-    label->setGraphicsEffect(effect);
+    // Text alpha instead of a QGraphicsOpacityEffect: Qt cannot paint a child's effect inside
+    // the opacity effect fadeOut() puts on the whole toast.
+    QColor textColor(pal.textAll);
+    textColor.setAlphaF(0.8f);
+    label->setStyleSheet(QString("color: %1; background-color: %2 C8; border: none;").arg(textColor.name(QColor::HexArgb),pal.backgroundButton));
     layout->addWidget(label);
 
     QToolButton *closeBtn = new QToolButton(this);

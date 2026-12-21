@@ -7,6 +7,7 @@
 #include <QVBoxLayout>
 #include <QFileDialog>
 #include <QPushButton>
+#include <QTimer>
 
 #include "gui/widgetcontrolmodule.h"
 #include "gui/widgetseparator.h"
@@ -48,6 +49,8 @@ public:
     void setProgress(int percent);
     void setGenerateButton(QString text, QString color);
     void setGeneratorState(bool onClick);
+    void setUploadingState();
+    void setStoppedState();
 
     QList<patttype> *getPatternData();
 
@@ -58,14 +61,24 @@ private:
     PatternGeneratorPainter *painter;
 
     QList<patttype> *patternData;
+    QTimer *liveUpdateTimer;
+    bool liveUpdatePending = false;
     // Track last edited cell to avoid toggling repeatedly while dragging over same point
     int lastEditedChannel = -1;
     int lastEditedPosition = -1;
+
+    void refreshPattern();
+    void requestLiveUpdate();
+    void applyPendingLiveUpdate();
+    void cancelLiveUpdate();
+    void updateI2cPins();
+    bool isEditingAllowed() const;
 
 private slots:
     void patternSelectionChangedCallback(int index);
 
     void runGeneratorCallback();
+    void liveUpdateSwitchCallback(int index);
     void openFileCallback();
     void resetPatternCallback();   
     void freqChangedDialsCallback(float val, int patternIndex);
@@ -79,9 +92,10 @@ private slots:
 signals:
     void runGenerator();
     void stopGenerator();
-    // Emitted when user switches to I2C protocol pattern in the dropdown
+    // Emitted (throttled) when settings change while generating with live update on
+    void updateGenerator();
+    // Apply the pin mode when selecting a stopped pattern or starting its upload.
     void i2cSelected();
-    // Emitted when user leaves the I2C pattern (previous pattern was I2C, new is not)
     void i2cDeselected();
 };
 

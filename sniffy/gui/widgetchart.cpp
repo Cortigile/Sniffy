@@ -1,7 +1,25 @@
 #include "widgetchart.h"
 #include "ui_widgetchart.h"
 #include <QTimer>
+#ifdef Q_OS_WIN
+#include <QGuiApplication>
+#include <QOpenGLWidget>
+#endif
 //#include <QGraphicsSimpleTextItem>
+
+void widgetChart::prepareWindowForCharts(QWidget *window)
+{
+#ifdef Q_OS_WIN
+    // Qt 6.4+ recreates a visible raster window when its first OpenGL child appears.
+    // Request the surface before show(), without creating GL contexts for hidden charts.
+    if (QGuiApplication::platformName() == "windows") {
+        auto *surface = new QOpenGLWidget(window);
+        surface->hide();
+    }
+#else
+    Q_UNUSED(window);
+#endif
+}
 
 widgetChart::widgetChart(QWidget *parent, int maxTraces) :
     QWidget(parent),
@@ -17,6 +35,7 @@ widgetChart::widgetChart(QWidget *parent, int maxTraces) :
 
     chart->setBackgroundBrush(QColor(Graphics::palette().chart));
     chart->setAcceptHoverEvents(true);
+    connect(chart, &QChart::plotAreaChanged, this, &widgetChart::enableOpenGLSeries, Qt::QueuedConnection);
     this->setMouseTracking(true);
 
     axisX = new QValueAxis;
@@ -202,17 +221,47 @@ void widgetChart::createSeries(QAbstractSeries *series){
     chart->addSeries(series);
     series->attachAxis(axisX);
     series->attachAxis(axisY);
+    series->setUseOpenGL(openGLSeriesEnabled);
+}
+
+void widgetChart::setOpenGLAllowed(bool allowed)
+{
+    openGLAllowed = allowed;
+    if (allowed) {
+        enableOpenGLSeries();
+        return;
+    }
+    openGLSeriesEnabled = false;
+    for (QXYSeries *series : std::as_const(seriesList))
+        series->setUseOpenGL(false);
+}
+
+void widgetChart::enableOpenGLSeries()
+{
+    // QtCharts renders OpenGL series through a GLWidget sized to the plot area, which only gets
+    // a GL context once it is visible with a non-empty size. Qt 6.9-6.11 call
+    // context()->disconnect() on null when deleting a GLWidget without a context, so charts in
+    // hidden docks or collapsed splitter panes keep the raster path until they can be drawn.
 #ifdef Q_OS_WASM
     // QtCharts' OpenGL series paint an opaque black layer over the plot in the browser.
-    series->setUseOpenGL(false);
+    return;
 #else
-    series->setUseOpenGL(true);
+    if (openGLSeriesEnabled || !openGLAllowed)
+        return;
+    if (!isVisible() || size().isEmpty() || chart->plotArea().toRect().isEmpty())
+        return;
+    openGLSeriesEnabled = true;
+    if (chartMode == ChartMode::SCATTER)
+        return;
+    for (QXYSeries *series : std::as_const(seriesList))
+        series->setUseOpenGL(true);
 #endif
 }
 
-
 bool widgetChart::event(QEvent *event)
 {
+    if (event->type() == QEvent::Show || event->type() == QEvent::Resize)
+        enableOpenGLSeries();
     if (event->type() == QEvent::Hide || event->type() == QEvent::WindowDeactivate)
         finishCursorDrag();
     return QWidget::event(event);

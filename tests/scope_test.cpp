@@ -7,6 +7,7 @@
 #include <QContextMenuEvent>
 #include <QIODevice>
 #include <QSlider>
+#include <QSplitter>
 #include <QStyleOptionSlider>
 #include <QGraphicsScene>
 #include "gui/widgetdialrange.h"
@@ -275,8 +276,7 @@ private slots:
         chart.setRange(0, 100, -1, 1);
         chart.setDataMinMax(0, 100);
         if (QGuiApplication::platformName() == "offscreen")
-            for (auto *series : chart.getChart()->series())
-                series->setUseOpenGL(false);
+            chart.setOpenGLAllowed(false);
         chart.show();
         QApplication::processEvents();
         chart.setRangeX(20, 60);
@@ -311,6 +311,50 @@ private slots:
         QTest::mouseRelease(view->viewport(), Qt::LeftButton, Qt::NoModifier, start);
         QVERIFY(dragged.isEmpty());
         QVERIFY(!zoomed.isEmpty());
+    }
+
+    void openGLWaitsForVisiblePlotArea()
+    {
+        // A chart in a collapsed splitter pane is shown but its GLWidget never gets a context,
+        // and QtCharts warns when deleting a GLWidget that has none.
+        QTest::failOnWarning(QRegularExpression("Unexpected nullptr parameter"));
+        QSplitter splitter;
+        auto *chart = new widgetChart(&splitter, 1);
+        splitter.addWidget(chart);
+        splitter.addWidget(new QWidget);
+        splitter.resize(600, 400);
+        splitter.setSizes({0, 600});
+        splitter.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&splitter));
+        QApplication::processEvents();
+        QVERIFY(chart->isVisible());
+        QVERIFY(!chart->getChart()->series().first()->useOpenGL());
+        if (QGuiApplication::platformName() == "offscreen")
+            return;
+        splitter.setSizes({300, 300});
+        QTRY_VERIFY(chart->getChart()->series().first()->useOpenGL());
+    }
+
+    void firstChartKeepsNativeWindow()
+    {
+        if (QGuiApplication::platformName() != "windows")
+            QSKIP("Requires the native Windows platform plugin");
+
+        QMainWindow window;
+        widgetChart::prepareWindowForCharts(&window);
+        ModuleDockWidget dock(&window, "Scope");
+        auto *chart = new widgetChart(&dock, 1);
+        dock.setWidget(chart);
+        window.addDockWidget(Qt::RightDockWidgetArea, &dock);
+        window.resize(800, 500);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const WId original = window.winId();
+        QVERIFY(!chart->getChart()->series().first()->useOpenGL());
+        dock.show();
+        QTRY_VERIFY(chart->getChart()->series().first()->useOpenGL());
+        QApplication::processEvents();
+        QCOMPARE(window.winId(), original);
     }
 
     void draggingFFTAndXYControls()
@@ -728,6 +772,92 @@ private slots:
         QVERIFY(!channels->isButtonAvailable(7));
     }
 
+    void extraChannelsSurviveReopen()
+    {
+        Comms communication;
+        QObject::disconnect(&communication, &Comms::dataWrite, nullptr, nullptr);
+        QSignalSpy writes(&communication, &Comms::dataWrite);
+        const auto sent = [&] {
+            QList<QByteArray> result;
+            for (const auto &write : writes) result.append(write.at(0).toByteArray());
+            return result;
+        };
+        WidgetControlModule control;
+        control.setStatus(ModuleStatus::STOP);
+        ModuleDockWidget dock;
+        Commands commands;
+        Scope module;
+        module.cmd = &commands;
+        module.setComms(&communication);
+        module.setModuleControlWidget(&control);
+        module.setDockWidgetWindow(&dock);
+        module.parseData("CFG_" + specification(true));
+        module.widgetControlClicked(ModuleStatus::STOP);
+        module.timeAndMemoryHandle->setMemoryPolicy(MemoryPolicy::LONG);
+        auto *window = module.scpWindow;
+        auto *channels = window->findChild<WidgetButtons *>("ChannelEnable");
+        auto *trigger = window->findChild<WidgetButtons *>("TriggerChannel");
+        WidgetSwitch *toggle = nullptr;
+        for (auto *widget : window->findChildren<WidgetSwitch *>())
+            if (widget->accessibleName() == "Extra channels") toggle = widget;
+        WidgetSelection *lastPin = nullptr;
+        for (auto *selector : window->findChildren<WidgetSelection *>())
+            if (selector->accessibleName().startsWith("CH8")) lastPin = selector;
+        QVERIFY(channels && trigger && toggle && lastPin);
+        toggle->setRight();
+        lastPin->setSelected(1);
+        channels->setChecked(true, 7);
+        channels->clickedInternal(7);
+        module.parseData("X_OK");
+        trigger->clickedInternal(7);
+        QCOMPARE(module.getGpioMaskA(), 1u << 6);
+
+        writes.clear();
+        module.closeModule();
+        QVERIFY(!module.isActive());
+        QVERIFY(sent().contains("OSCP:ADEF;"));
+        QCOMPARE(module.getGpioMaskA(), 0u);
+        QVERIFY(toggle->isCheckedRight());
+        QCOMPARE(lastPin->getSelectedIndex(), 1);
+        QCOMPARE(window->enabledChannelMask(), 0x81);
+
+        writes.clear();
+        module.widgetControlClicked(ModuleStatus::STOP);
+        QVERIFY(module.mappingTimeout.isActive());
+        QCOMPARE(window->enabledChannelMask(), 0x81);
+        auto commandsSent = sent();
+        const int depth = commandsSent.indexOf("OSCP:DATA:12B_;");
+        const int length = commandsSent.indexOf(ProtocolCodec::encode("OSCP", "LENG", 3750));
+        const int mapping = commandsSent.indexOf("OSCP:XCHN:---A;");
+        QVERIFY(depth >= 0 && length > depth && mapping > length);
+        QVERIFY(!commandsSent.contains("OSCP:STRT;"));
+        module.parseData("X_OK");
+        QVERIFY(module.samplingActive);
+        commandsSent = sent().mid(mapping);
+        QVERIFY(commandsSent.contains("OSCP:TRCH:8CH_;"));
+        QCOMPARE(commandsSent.last(), QByteArray("OSCP:STRT;"));
+        QCOMPARE(module.getGpioMaskA(), 1u << 6);
+
+        // A pin taken by another module while the scope was closed is dropped on reopen.
+        module.closeModule();
+        window->pinConflict = [](const ScopeInput &input) {
+            return input.gpio == 6 ? QString("PA6 is busy") : QString();
+        };
+        writes.clear();
+        module.widgetControlClicked(ModuleStatus::STOP);
+        QVERIFY(!module.mappingTimeout.isActive());
+        QVERIFY(module.samplingActive);
+        QVERIFY(!sent().contains("OSCP:XCHN:---A;"));
+        QVERIFY(toggle->isCheckedRight());
+        QCOMPARE(window->enabledChannelMask(), 1);
+        QCOMPARE(module.getGpioMaskA(), 0u);
+        bool reported = false;
+        for (auto *label : window->findChildren<WidgetLabel *>())
+            reported |= !label->isHidden() &&
+                        label->findChild<QLabel *>("label_value")->text() == "PA6 is busy";
+        QVERIFY(reported);
+    }
+
     void rejectIncompleteFrames()
     {
         const QByteArray complete = frame(2048);
@@ -1115,6 +1245,48 @@ private slots:
         module.stopModule();
         delete module.scpWindow;
         module.scpWindow = nullptr;
+    }
+
+    void sessionOnlyLayoutAndQuietShutdown()
+    {
+        // QtCharts warned on deleting a never-shown chart that already used OpenGL series.
+        QTest::failOnWarning(QRegularExpression("Unexpected nullptr parameter"));
+        Comms communication;
+        QObject::disconnect(&communication, &Comms::dataWrite, nullptr, nullptr);
+        QSignalSpy writes(&communication, &Comms::dataWrite);
+        WidgetControlModule control;
+        control.setStatus(ModuleStatus::STOP);
+        ModuleDockWidget dock;
+        Commands commands;
+        QPointer<QWidget> window;
+        {
+            Scope module;
+            module.cmd = &commands;
+            module.setComms(&communication);
+            module.setModuleControlWidget(&control);
+            module.setDockWidgetWindow(&dock);
+            module.parseData("CFG_" + specification(true));
+            window = module.getWidget();
+            QVERIFY(window->findChild<widgetChart *>());
+            for (auto *series : window->findChild<widgetChart *>()->getChart()->series())
+                QVERIFY(!series->useOpenGL());
+
+            static QStringList messages;
+            messages.clear();
+            const QtMessageHandler previous = qInstallMessageHandler(
+                [](QtMsgType, const QMessageLogContext &, const QString &message) { messages.append(message); });
+            QMap<QString, QByteArray> layout;
+            module.saveGeometry(layout);
+            module.restoreGeometry(layout);
+            qInstallMessageHandler(previous);
+            const QStringList warnings = messages.filter("WARNING");
+            QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+            QVERIFY(layout.contains(module.getModuleName() + "TriggerMode"));
+            writes.clear();
+        }
+        // A stopped scope must not send STOP again; at shutdown the port is already closed.
+        QVERIFY(writes.isEmpty());
+        delete window;
     }
 };
 

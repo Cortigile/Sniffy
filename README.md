@@ -134,7 +134,7 @@ The desktop application drives the STM32 Nucleo board over a serial protocol, wh
 - Qt 6.2 or later
 - CMake 3.21+
 - Ninja (optional, but recommended)
-- **Linux**: `libusb-1.0-0-dev`, `libstlink-dev`, `build-essential`
+- **Linux**: `libusb-1.0-0-dev`, `build-essential`, `pkg-config` and ST-Link. To match the [Linux release build](.github/workflows/release.yml), build its pinned `stlink-static` target and export `SNIFFY_STLINK_LIBRARY` pointing to the resulting `lib/libstlink.a` before configuring Sniffy. Do not pair the bundled headers with the older `v1.8.0` library: the `stlink_t` layouts differ.
 - **macOS**: Xcode Command Line Tools, Qt 6.7 or later (with Qt Charts and Qt Serial Port), and `brew install libusb pkg-config stlink ninja`. Use the pinned ST-Link revision from the [macOS workflow](.github/workflows/macos-build.yml) to reproduce the release build.
 
 ### Build Steps

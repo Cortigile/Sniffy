@@ -184,19 +184,26 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         env:
-          STLINK_GIT_REF: 40948aa3de78778f51af02d795327ac20fa385d3
+          # Match the vendored stlink_t layout (including ap) and STM32C5 support.
+          STLINK_GIT_REF: 5ec9d51ac2da3686b243ac88c93dec4b982f7923
         run: |
           set -euo pipefail
           git init "$RUNNER_TEMP/stlink"
           git -C "$RUNNER_TEMP/stlink" remote add origin https://github.com/stlink-org/stlink.git
           git -C "$RUNNER_TEMP/stlink" fetch --depth 1 origin "$STLINK_GIT_REF"
           git -C "$RUNNER_TEMP/stlink" checkout --detach FETCH_HEAD
-          # This revision adds -Werror in Release and GCC >= 14 warns in chipid.c (calloc-transposed-args);
-          # the Release flags occur later in the command line.
+          # Override upstream's -Werror for newer GCC versions.
           cmake -S "$RUNNER_TEMP/stlink" -B "$RUNNER_TEMP/stlink-build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
             '-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG -Wno-error'
           cmake --build "$RUNNER_TEMP/stlink-build" --target stlink-static
           echo "SNIFFY_STLINK_LIBRARY=$RUNNER_TEMP/stlink-build/lib/libstlink.a" >> "$GITHUB_ENV"
+
+      - name: Test ST-Link flash polling against Sniffy's headers
+        if: runner.os == 'Linux'
+        run: |
+          cc -Isniffy/libs/stlink/include tests/stlink_flash_test.c "$SNIFFY_STLINK_LIBRARY" \
+            $(pkg-config --cflags --libs libusb-1.0) -pthread -o "$RUNNER_TEMP/stlink_flash_test"
+          "$RUNNER_TEMP/stlink_flash_test"
 
       - name: Setup Ninja (Windows)
         if: runner.os == 'Windows'

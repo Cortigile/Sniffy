@@ -5,6 +5,7 @@
 #include <QThread>
 #include <QStandardPaths>
 #include <QtEndian>
+#include <utility>
 #include "auth/authenticator.h"
 #include "firmware/firmwarecompatibility.h"
 
@@ -86,7 +87,11 @@ DeviceMediator::~DeviceMediator()
 {
     // Modules (Scope, etc.) call comm->write() from their destructors, so they must be
     // torn down before communication - QObject child destruction order isn't guaranteed.
-    modules.clear();
+    // They can also emit resource signals while stopping; detach them first so no callback
+    // iterates a partially destroyed module list.
+    const QList<QSharedPointer<AbstractModule>> doomed = std::exchange(modules, {});
+    for (const QSharedPointer<AbstractModule> &module : doomed)
+        module->disconnect(this);
 }
 
 QList<QSharedPointer<AbstractModule>> DeviceMediator::createModulesList()
@@ -502,6 +507,8 @@ void DeviceMediator::parseData(QByteArray data)
         return;
     }
 
+    // A module that was just stopped can still receive a frame the firmware sent before STOP.
+    bool belongsToInactiveModule = false;
     for (const QSharedPointer<AbstractModule> &module : modules)
     {
         if (dataHeader == module->getCommandPrefix() && (module->isActive() || dataToPass.left(4) == Commands::CONFIG || dataToPass.left(4) == Commands::ACK || dataToPass.left(4) == Commands::INACTIVE))
@@ -520,6 +527,10 @@ void DeviceMediator::parseData(QByteArray data)
                     frequencyAnalysis->setModuleStatus(ModuleStatus::LOCKED);
                 }
             }
+        }
+        else if (dataHeader == module->getCommandPrefix())
+        {
+            belongsToInactiveModule = true;
         }
     }
     if(dataHeader == Commands::TOKEN && dataToPass.left(4) == Commands::ACK){
@@ -568,7 +579,7 @@ void DeviceMediator::parseData(QByteArray data)
         qDebug() << "DEVICE DEBUG " << dataToPass;
         isDataPassed = true;
     }
-    if (!isDataPassed)
+    if (!isDataPassed && !belongsToInactiveModule)
     {
         if (data.length() < 30)
         {
@@ -647,6 +658,7 @@ void DeviceMediator::ShowDeviceModule()
 {
     device->showModuleWindow();
     device->showModuleControl();
+    device->setModuleStatus(ModuleStatus::PLAY);
     device->hideModuleStatus();
 }
 

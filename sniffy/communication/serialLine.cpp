@@ -141,7 +141,7 @@ void SerialLine::openSerialLine(DeviceDescriptor desc){
 }
 
 void SerialLine::closeLine(quint64 requestId){
-    if (serPort){
+    if (serPort && serPort->isOpen()){
         serPort->flush();
         serPort->close();
     }

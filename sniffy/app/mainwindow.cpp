@@ -21,6 +21,7 @@ Right - area for dock widgets
 #endif
 
 #include "gui/widgetcontrolmodule.h"
+#include "gui/widgetchart.h"
 #include "gui/widgetbuttons.h"
 #include "gui/stylehelper.h"
 #include <QHBoxLayout>
@@ -70,6 +71,7 @@ MainWindow::MainWindow(QWidget *parent):
     QMainWindow(parent),
     ui(new Ui::MainWindow)
 {
+    widgetChart::prepareWindowForCharts(this);
     ui->setupUi(this);
     this->setWindowIcon(QIcon(":/graphics/graphics/logo_color.png"));
 
@@ -523,7 +525,17 @@ MainWindow::~MainWindow()
     if (g_browserWindow == this) {
         g_browserWindow = nullptr;
     }
+#else
+    delete agentBridge;
+    agentBridge = nullptr;
 #endif
+    // Module destructors stop running acquisitions and update their control widgets, so the
+    // modules must go before Qt deletes the central widget, which precedes deviceMediator
+    // in this window's child list.
+    modulesList.clear();
+    deviceModule.reset();
+    delete deviceMediator;
+    deviceMediator = nullptr;
     delete ui;
 }
 

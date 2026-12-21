@@ -32,12 +32,18 @@ PatternGeneratorWindow::PatternGeneratorWindow(PatternGeneratorConfig *config, Q
 
     patternData = new QList<patttype>;
 
+    liveUpdateTimer = new QTimer(this);
+    liveUpdateTimer->setSingleShot(true);
+    liveUpdateTimer->setInterval(PATT_LIVE_UPDATE_INTERVAL_MS);
+    connect(liveUpdateTimer, &QTimer::timeout, this, &PatternGeneratorWindow::applyPendingLiveUpdate);
+
     settings = new PatternGeneratorSettings(verticalLayout_settings, config, this);
     patterns = new PatternGeneratorPatterns(this);
     // fileLoader = new PatternGeneratorFileLoader();
 
     connect(settings->comboPatternSelection, &WidgetSelection::selectedIndexChanged, this, &PatternGeneratorWindow::patternSelectionChangedCallback);
     connect(settings->buttonStart, &WidgetButtons::clicked, this, &PatternGeneratorWindow::runGeneratorCallback);
+    connect(settings->switchLiveUpdate, &WidgetSwitch::clicked, this, &PatternGeneratorWindow::liveUpdateSwitchCallback);
     connect(settings->buttonSetDefault, &WidgetButtons::clicked, this, &PatternGeneratorWindow::resetPatternCallback);
 
     connect(settings->buttonUserDefLoadPattern, &WidgetButtons::clicked, this, &PatternGeneratorWindow::openFileCallback);
@@ -53,106 +59,106 @@ PatternGeneratorWindow::PatternGeneratorWindow(PatternGeneratorConfig *config, Q
         connect(settings->dialPrbsFreq, &WidgetDialRange::valueChanged, this, &PatternGeneratorWindow::freqChangedDialsCallback);
     if (settings->comboPrbsOrder)
         connect(settings->comboPrbsOrder, &WidgetSelection::selectedIndexChanged, this, [this](int idx, float real)
-                { Q_UNUSED(real); Q_UNUSED(idx); patternData = patterns->setPrbsOrder(settings->comboPrbsOrder->getSelectedValue()); painter->repaint(patternData); });
+                { Q_UNUSED(real); Q_UNUSED(idx); patternData = patterns->setPrbsOrder(settings->comboPrbsOrder->getSelectedValue()); refreshPattern(); });
     if (settings->dialPwmFreq)
         connect(settings->dialPwmFreq, &WidgetDialRange::valueChanged, this, &PatternGeneratorWindow::freqChangedDialsCallback);
     if (settings->dialPwmDuty)
         connect(settings->dialPwmDuty, &WidgetDialRange::valueChanged, this, [this](float val)
-                { patternData = patterns->setPwmDuty((int)val); painter->repaint(patternData); });
+                { patternData = patterns->setPwmDuty((int)val); refreshPattern(); });
     if (settings->dialLineCodeFreq)
         connect(settings->dialLineCodeFreq, &WidgetDialRange::valueChanged, this, &PatternGeneratorWindow::freqChangedDialsCallback);
     if (settings->comboLineCodeType)
         connect(settings->comboLineCodeType, &WidgetSelection::selectedIndexChanged, this, [this](int idx, float real)
-                { Q_UNUSED(real); patternData = patterns->setLineCodeType(static_cast<LineCodeType>(settings->comboLineCodeType->getSelectedValue())); painter->repaint(patternData); });
+                { Q_UNUSED(real); patternData = patterns->setLineCodeType(static_cast<LineCodeType>(settings->comboLineCodeType->getSelectedValue())); refreshPattern(); });
     if (settings->dial4b5bFreq)
         connect(settings->dial4b5bFreq, &WidgetDialRange::valueChanged, this, &PatternGeneratorWindow::freqChangedDialsCallback);
     if (settings->dial4b5bGroups)
         connect(settings->dial4b5bGroups, &WidgetDialRange::valueChanged, this, [this](float val)
-                { patternData = patterns->setFourBFiveBGroups((int)val); painter->repaint(patternData); });
+                { patternData = patterns->setFourBFiveBGroups((int)val); refreshPattern(); });
     if (settings->dialJohnsonFreq)
         connect(settings->dialJohnsonFreq, &WidgetDialRange::valueChanged, this, &PatternGeneratorWindow::freqChangedDialsCallback);
     if (settings->dialJohnsonPhases)
         connect(settings->dialJohnsonPhases, &WidgetDialRange::valueChanged, this, [this](float val)
-                { patternData = patterns->setJohnsonPhases((int)val); painter->repaint(patternData); });
+                { patternData = patterns->setJohnsonPhases((int)val); refreshPattern(); });
     if (settings->dialPdmFreq)
         connect(settings->dialPdmFreq, &WidgetDialRange::valueChanged, this, &PatternGeneratorWindow::freqChangedDialsCallback);
     if (settings->dialPdmLevel)
         connect(settings->dialPdmLevel, &WidgetDialRange::valueChanged, this, [this](float val)
-                { patternData = patterns->setPdmLevel((int)val); painter->repaint(patternData); });
+                { patternData = patterns->setPdmLevel((int)val); refreshPattern(); });
     if (settings->dialParBusFreq)
         connect(settings->dialParBusFreq, &WidgetDialRange::valueChanged, this, &PatternGeneratorWindow::freqChangedDialsCallback);
     if (settings->dialParBusWidth)
         connect(settings->dialParBusWidth, &WidgetDialRange::valueChanged, this, [this](float val)
-                { patternData = patterns->setParBusWidth((int)val); painter->repaint(patternData); });
+                { patternData = patterns->setParBusWidth((int)val); refreshPattern(); });
 
     // UART wiring
     if (settings->comboUartBaud)
         connect(settings->comboUartBaud, &WidgetSelection::selectedIndexChanged, this, [this](int, float real)
-                { this->config->freq[this->config->pattIndex] = real; patternData = patterns->setUartBaud((int)real); painter->repaint(patternData); });
+                { this->config->freq[this->config->pattIndex] = real; patternData = patterns->setUartBaud((int)real); refreshPattern(); });
     if (settings->dialUartDataBits)
         connect(settings->dialUartDataBits, &WidgetDialRange::valueChanged, this, [this](float v)
-                { patternData = patterns->setUartDataBits((int)v); painter->repaint(patternData); });
+                { patternData = patterns->setUartDataBits((int)v); refreshPattern(); });
     if (settings->comboUartParity)
         connect(settings->comboUartParity, &WidgetSelection::selectedIndexChanged, this, [this](int, float real)
-                { patternData = patterns->setUartParity(static_cast<UartParity>((int)real)); painter->repaint(patternData); });
+                { patternData = patterns->setUartParity(static_cast<UartParity>((int)real)); refreshPattern(); });
     if (settings->comboUartStopBits)
         connect(settings->comboUartStopBits, &WidgetSelection::selectedIndexChanged, this, [this](int, float real)
-                { patternData = patterns->setUartStopBits((int)real); painter->repaint(patternData); });
+                { patternData = patterns->setUartStopBits((int)real); refreshPattern(); });
     if (settings->comboUartBitOrder)
         connect(settings->comboUartBitOrder, &WidgetSelection::selectedIndexChanged, this, [this](int, float real)
-                { patternData = patterns->setUartBitOrder(static_cast<BitOrder>((int)real)); painter->repaint(patternData); });
+                { patternData = patterns->setUartBitOrder(static_cast<BitOrder>((int)real)); refreshPattern(); });
     if (settings->comboUartIdle)
         connect(settings->comboUartIdle, &WidgetSelection::selectedIndexChanged, this, [this](int, float real)
-                { patternData = patterns->setUartIdle(static_cast<UartIdleLevel>((int)real)); painter->repaint(patternData); });
+                { patternData = patterns->setUartIdle(static_cast<UartIdleLevel>((int)real)); refreshPattern(); });
     if (settings->comboUartFramingErr)
         connect(settings->comboUartFramingErr, &WidgetSelection::selectedIndexChanged, this, [this](int, float real)
-                { patternData = patterns->setUartFramingError(((int)real) != 0); painter->repaint(patternData); });
+                { patternData = patterns->setUartFramingError(((int)real) != 0); refreshPattern(); });
     if (settings->comboUartBreak)
         connect(settings->comboUartBreak, &WidgetSelection::selectedIndexChanged, this, [this](int, float real)
-                { patternData = patterns->setUartBreak(((int)real) != 0); painter->repaint(patternData); });
+                { patternData = patterns->setUartBreak(((int)real) != 0); refreshPattern(); });
 
     // SPI wiring
     if (settings->dialSpiClockFreq)
         connect(settings->dialSpiClockFreq, &WidgetDialRange::valueChanged, this, [this](float real)
-                { this->config->freq[this->config->pattIndex] = real; patternData = patterns->setSpiClockHz((int)real); painter->repaint(patternData); });
+                { this->config->freq[this->config->pattIndex] = real; patternData = patterns->setSpiClockHz((int)real); refreshPattern(); });
     if (settings->comboSpiMode)
         connect(settings->comboSpiMode, &WidgetSelection::selectedIndexChanged, this, [this](int, float real)
-                { patternData = patterns->setSpiMode(static_cast<SpiMode>((int)real)); painter->repaint(patternData); });
+                { patternData = patterns->setSpiMode(static_cast<SpiMode>((int)real)); refreshPattern(); });
     if (settings->dialSpiWordSize)
         connect(settings->dialSpiWordSize, &WidgetDialRange::valueChanged, this, [this](float v)
-                { patternData = patterns->setSpiWordSize((int)v); painter->repaint(patternData); });
+                { patternData = patterns->setSpiWordSize((int)v); refreshPattern(); });
     if (settings->comboSpiBitOrder)
         connect(settings->comboSpiBitOrder, &WidgetSelection::selectedIndexChanged, this, [this](int, float real)
-                { patternData = patterns->setSpiBitOrder(static_cast<BitOrder>((int)real)); painter->repaint(patternData); });
+                { patternData = patterns->setSpiBitOrder(static_cast<BitOrder>((int)real)); refreshPattern(); });
     if (settings->comboSpiCsGating)
         connect(settings->comboSpiCsGating, &WidgetSelection::selectedIndexChanged, this, [this](int, float real)
-                { patternData = patterns->setSpiCsGating(((int)real) != 0); painter->repaint(patternData); });
+                { patternData = patterns->setSpiCsGating(((int)real) != 0); refreshPattern(); });
     if (settings->dialSpiPauseTicks)
         connect(settings->dialSpiPauseTicks, &WidgetDialRange::valueChanged, this, [this](float v)
-                { patternData = patterns->setSpiPauseTicks((int)v); painter->repaint(patternData); });
+                { patternData = patterns->setSpiPauseTicks((int)v); refreshPattern(); });
 
     // I2C wiring
     if (settings->comboI2cClockFreq)
         connect(settings->comboI2cClockFreq, &WidgetSelection::selectedIndexChanged, this, [this](int, float real)
-                { this->config->freq[this->config->pattIndex] = real; patternData = patterns->setI2cSpeed((int)real); painter->repaint(patternData); });
+                { this->config->freq[this->config->pattIndex] = real; patternData = patterns->setI2cSpeed((int)real); refreshPattern(); });
     if (settings->comboI2cCommType)
         connect(settings->comboI2cCommType, &WidgetSelection::selectedIndexChanged, this, [this](int, float real)
-                { patternData = patterns->setI2cReadWrite((ModeRW)((int)real)); painter->repaint(patternData); });
+                { patternData = patterns->setI2cReadWrite((ModeRW)((int)real)); refreshPattern(); });
     if (settings->comboI2cAddrMode)
         connect(settings->comboI2cAddrMode, &WidgetSelection::selectedIndexChanged, this, [this](int, float real)
-                { patternData = patterns->setI2cAddrMode(static_cast<I2cAddrMode>((int)real)); painter->repaint(patternData); });
+                { patternData = patterns->setI2cAddrMode(static_cast<I2cAddrMode>((int)real)); refreshPattern(); });
     if (settings->dialI2cAddress)
         connect(settings->dialI2cAddress, &WidgetDialRange::valueChanged, this, [this](float v)
-                { patternData = patterns->setI2cAddress((int)v); painter->repaint(patternData); });
+                { patternData = patterns->setI2cAddress((int)v); refreshPattern(); });
     if (settings->comboI2cAck)
         connect(settings->comboI2cAck, &WidgetSelection::selectedIndexChanged, this, [this](int, float real)
-                { patternData = patterns->setI2cAck(((int)real) != 0); painter->repaint(patternData); });
+                { patternData = patterns->setI2cAck(((int)real) != 0); refreshPattern(); });
     if (settings->comboI2cStretch)
         connect(settings->comboI2cStretch, &WidgetSelection::selectedIndexChanged, this, [this](int, float real)
-                { patternData = patterns->setI2cStretch(((int)real) != 0); painter->repaint(patternData); });
+                { patternData = patterns->setI2cStretch(((int)real) != 0); refreshPattern(); });
     if (settings->comboI2cRepStart)
         connect(settings->comboI2cRepStart, &WidgetSelection::selectedIndexChanged, this, [this](int, float real)
-                { patternData = patterns->setI2cRepeatedStart(((int)real) != 0); painter->repaint(patternData); });
+                { patternData = patterns->setI2cRepeatedStart(((int)real) != 0); refreshPattern(); });
 
     connect(settings->dialUserDefLength, &WidgetDialRange::valueChanged, this, &PatternGeneratorWindow::dataLenChangedDialsCallback);
     connect(settings->dialCounterLength, &WidgetDialRange::valueChanged, this, &PatternGeneratorWindow::dataLenChangedDialsCallback);
@@ -204,34 +210,40 @@ void PatternGeneratorWindow::setGenerateButton(QString text, QString color)
 
 void PatternGeneratorWindow::setGeneratorState(bool onClick)
 {
-    if (config->state == PatternGeneratorConfig::State::UPLOADING)
+    if (!onClick)
     {
-        if (onClick)
-        {
-            config->state = PatternGeneratorConfig::State::STOPPED;
-            setGenerateButton("Start", Graphics::palette().controls);
-            emit stopGenerator();
-        }
-        else
-        {
-            config->state = PatternGeneratorConfig::State::RUNNING;
-            setGenerateButton("Stop", Graphics::palette().running);
-        }
-    }
-    else if (config->state == PatternGeneratorConfig::State::RUNNING)
-    {
-        config->state = PatternGeneratorConfig::State::STOPPED;
-        setGenerateButton("Start", Graphics::palette().controls);
-        emit stopGenerator();
+        if (config->state != PatternGeneratorConfig::State::UPLOADING)
+            return;
+        config->state = PatternGeneratorConfig::State::RUNNING;
+        setGenerateButton("Stop", Graphics::palette().running);
+        applyPendingLiveUpdate();
     }
     else if (config->state == PatternGeneratorConfig::State::STOPPED)
     {
-        config->state = PatternGeneratorConfig::State::UPLOADING;
-        setGenerateButton("Uploading", Graphics::palette().warning);
+        setUploadingState();
         emit runGenerator();
     }
+    else
+    {
+        setStoppedState();
+        emit stopGenerator();
+    }
+}
 
-    settings->enableGuiComponents(config->state == PatternGeneratorConfig::State::STOPPED);
+void PatternGeneratorWindow::setUploadingState()
+{
+    config->state = PatternGeneratorConfig::State::UPLOADING;
+    setGenerateButton("Uploading", Graphics::palette().warning);
+    settings->enableGuiComponents(isEditingAllowed());
+    updateI2cPins();
+}
+
+void PatternGeneratorWindow::setStoppedState()
+{
+    cancelLiveUpdate();
+    config->state = PatternGeneratorConfig::State::STOPPED;
+    setGenerateButton("Start", Graphics::palette().controls);
+    settings->enableGuiComponents(true);
 }
 
 QList<patttype> *PatternGeneratorWindow::getPatternData()
@@ -239,9 +251,55 @@ QList<patttype> *PatternGeneratorWindow::getPatternData()
     return patternData;
 }
 
+void PatternGeneratorWindow::refreshPattern()
+{
+    painter->repaint(patternData);
+    requestLiveUpdate();
+}
+
+void PatternGeneratorWindow::requestLiveUpdate()
+{
+    if (liveUpdatePending || config->state == PatternGeneratorConfig::State::STOPPED || !settings->isLiveUpdateEnabled())
+        return;
+    liveUpdatePending = true;
+    liveUpdateTimer->start();
+}
+
+void PatternGeneratorWindow::applyPendingLiveUpdate()
+{
+    // The throttle interval and the current upload can finish in either order.
+    if (!liveUpdatePending || liveUpdateTimer->isActive() || config->state != PatternGeneratorConfig::State::RUNNING)
+        return;
+
+    liveUpdatePending = false;
+    if (settings->isLiveUpdateEnabled())
+        emit updateGenerator();
+}
+
+void PatternGeneratorWindow::cancelLiveUpdate()
+{
+    liveUpdateTimer->stop();
+    liveUpdatePending = false;
+}
+
+bool PatternGeneratorWindow::isEditingAllowed() const
+{
+    return config->state == PatternGeneratorConfig::State::STOPPED || settings->isLiveUpdateEnabled();
+}
+
 void PatternGeneratorWindow::runGeneratorCallback()
 {
     setGeneratorState(true);
+}
+
+void PatternGeneratorWindow::liveUpdateSwitchCallback(int index)
+{
+    settings->enableGuiComponents(isEditingAllowed());
+    // Turning live update on while running syncs any edits made in the meantime (e.g. grid edits)
+    if (index == 1)
+        requestLiveUpdate();
+    else
+        cancelLiveUpdate();
 }
 
 void PatternGeneratorWindow::openFileCallback()
@@ -254,55 +312,58 @@ void PatternGeneratorWindow::openFileCallback()
 void PatternGeneratorWindow::resetPatternCallback()
 {
     patternData = patterns->setDefault(config->pattIndex);
-    painter->repaint(patternData);
+    refreshPattern();
 }
 
 /******************************** Common Callbacks *********************************/
 
 void PatternGeneratorWindow::patternSelectionChangedCallback(int index)
 {
-    // Track whether previous pattern was I2C before changing
-    bool prevWasI2C = settings && settings->isI2CPatternIndex(config->pattIndex);
     patternData = patterns->createPatternOrJustGetData(index, config->dataLen[index]);
 
     settings->showComponents(config->pattIndex, false);
     settings->showComponents(index, true);
 
     config->pattIndex = index;
-    painter->repaint(patternData);
+    refreshPattern();
 
-    bool nowIsI2C = settings && settings->isI2CPatternIndex(index);
-    if (prevWasI2C && !nowIsI2C)
-        emit i2cDeselected();
-    else if (!prevWasI2C && nowIsI2C)
+    if (config->state == PatternGeneratorConfig::State::STOPPED)
+        updateI2cPins();
+}
+
+void PatternGeneratorWindow::updateI2cPins()
+{
+    if (settings->isI2CPatternIndex(config->pattIndex))
         emit i2cSelected();
+    else
+        emit i2cDeselected();
 }
 
 void PatternGeneratorWindow::freqChangedDialsCallback(float val, int patternIndex)
 {
     config->freq[patternIndex] = val;
     if (patternIndex == config->pattIndex)
-        painter->repaint(patternData);
+        refreshPattern();
 }
 
 void PatternGeneratorWindow::freqChangedCombosCallback(int index, float realVal)
 {
     Q_UNUSED(index);
     config->freq[config->pattIndex] = realVal;
-    painter->repaint(patternData);
+    refreshPattern();
 }
 
 void PatternGeneratorWindow::dataLenChangedDialsCallback(float val)
 {
     config->dataLen[config->pattIndex] = val;
     patternData = patterns->setDataLen(config->pattIndex, val);
-    painter->repaint(patternData);
+    refreshPattern();
 }
 
 void PatternGeneratorWindow::quadratureSequenceChangedCallback(int index)
 {
     patternData = patterns->setQuadratureSequence(index == 0);
-    painter->repaint(patternData);
+    refreshPattern();
 }
 
 void PatternGeneratorWindow::chartEditDataOnLeftClickCallback(QGraphicsSceneMouseEvent *event)
@@ -336,7 +397,7 @@ void PatternGeneratorWindow::chartEditDataOnLeftClickCallback(QGraphicsSceneMous
     // Avoid toggling repeatedly when mouse is moved but still over the same cell
     if (channel != lastEditedChannel || position != lastEditedPosition) {
         patternData = patterns->modifyPattern(channel, position);
-        painter->repaint(patternData);
+        refreshPattern();
         lastEditedChannel = channel;
         lastEditedPosition = position;
     }

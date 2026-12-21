@@ -14,6 +14,7 @@ PatternGenerator::PatternGenerator(QObject *parent)
 
     connect(pattGenWindow, &PatternGeneratorWindow::runGenerator, this, &PatternGenerator::startGeneratorCallback);
     connect(pattGenWindow, &PatternGeneratorWindow::stopGenerator, this, &PatternGenerator::stopGeneratorCallback);
+    connect(pattGenWindow, &PatternGeneratorWindow::updateGenerator, this, &PatternGenerator::liveUpdateCallback);
     // Track OD configuration state to avoid redundant writes
     connect(pattGenWindow, &PatternGeneratorWindow::i2cSelected, this, [this]() {
         if (comm && !i2cPinsOdEnabled) {
@@ -116,10 +117,9 @@ void PatternGenerator::startModule()
 
 void PatternGenerator::stopModule()
 {
-    stopGenerator();
+    pattGenWindow->setStoppedState();
+    stopGeneratorCallback();
     genComms->generatorDeinit();
-    config->state = PatternGeneratorConfig::State::STOPPED;
-    pattGenWindow->setGenerateButton("Start", Graphics::palette().controls);
 }
 
 void PatternGenerator::startGenerator()
@@ -161,8 +161,10 @@ void PatternGenerator::dataTransferFinished()
 void PatternGenerator::startPatternUpload()
 {
     dataBeingUploaded = true;
-    genComms->setSignalToSend(pattGenWindow->getPatternData());
-    genComms->setSamplingFrequency(0, config->freq[config->pattIndex] * genComms->getSignaLength(0));
+    uploadedPattern = *pattGenWindow->getPatternData();
+    genComms->setSignalToSend(&uploadedPattern);
+    uploadedSamplingFreq = config->freq[config->pattIndex] * genComms->getSignaLength(0);
+    genComms->setSamplingFrequency(0, uploadedSamplingFreq);
     genComms->sendNext();
 }
 
@@ -175,5 +177,30 @@ void PatternGenerator::stopGeneratorCallback()
 {
     stopGenerator();
     dataBeingUploaded = false;
+}
+
+void PatternGenerator::liveUpdateCallback()
+{
+    if (!genComms || config->state != PatternGeneratorConfig::State::RUNNING ||
+        !pattGenWindow->settings->isLiveUpdateEnabled())
+        return;
+
+    // The firmware accepts new pattern data only while idle.
+    if (*pattGenWindow->getPatternData() != uploadedPattern ||
+        pattGenWindow->settings->isI2CPatternIndex(config->pattIndex) != i2cPinsOdEnabled)
+    {
+        stopGenerator();
+        pattGenWindow->setUploadingState();
+        startPatternUpload();
+        return;
+    }
+
+    // Same samples: retune the sampling timer without interrupting the output
+    const qreal samplingFreq = config->freq[config->pattIndex] * uploadedPattern.length();
+    if (samplingFreq != uploadedSamplingFreq)
+    {
+        uploadedSamplingFreq = samplingFreq;
+        genComms->setSamplingFrequency(0, samplingFreq);
+    }
 }
 

@@ -67,7 +67,6 @@ VoltmeterWindow::VoltmeterWindow(VoltmeterConfig *config, QWidget *parent) :
     historySettings->setIcon(Graphics::tintedIcon(Graphics::getCommonPath() + "icon_history_off.png"));
     historySettings->setFixedSize(26, 26);
     historySettings->setAutoRaise(true);
-    historySettings->setPopupMode(QToolButton::InstantPopup);
     QMenu *historyMenu = new QMenu(historySettings);
     QWidgetAction *historyAction = new QWidgetAction(historyMenu);
     dialConsolidatedHistory = new WidgetDialRange(historyMenu, "History samples");
@@ -77,7 +76,15 @@ VoltmeterWindow::VoltmeterWindow(VoltmeterConfig *config, QWidget *parent) :
     dialConsolidatedHistory->setNumOfDecimals(0);
     historyAction->setDefaultWidget(dialConsolidatedHistory);
     historyMenu->addAction(historyAction);
+#ifdef Q_OS_WASM
+    // QToolButton's built-in popup runs a nested event loop.
+    connect(historySettings, &QToolButton::clicked, historyMenu, [historySettings, historyMenu] {
+        historyMenu->popup(historySettings->mapToGlobal(QPoint(0, historySettings->height())));
+    });
+#else
+    historySettings->setPopupMode(QToolButton::InstantPopup);
     historySettings->setMenu(historyMenu);
+#endif
     historyControls->addWidget(historySettings);
     QToolButton *clearHistory = new QToolButton(consolidatedView);
     clearHistory->setObjectName("voltmeterConsolidatedClearHistory");

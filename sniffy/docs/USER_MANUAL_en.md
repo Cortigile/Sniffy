@@ -541,7 +541,7 @@ In the Set tab you configure:
 
 - time base,
 - pretrigger,
-- active channels CH1 to CH4,
+- active channels CH1 to CH4 (and, on boards that support it, extra channels CH5 to CH8),
 - trigger mode: Auto, Normal, Single, Stop,
 - trigger edge: rising or falling,
 - trigger channel,
@@ -910,14 +910,14 @@ When changing frequency or during a sweep, it can happen (especially at higher f
 
 #### Frequency sweep
 
-The **Sweep** tab next to the channel tabs contains vertically arranged controls. CH1 and CH2 each have independent sweep enable, minimum/maximum frequency, time, scale, and mode settings. CH2 controls appear when a second channel is available and enabled. The same controls are available in the PWM generator.
+The **Sweep** tab next to the channel tabs contains vertically arranged controls. CH1, CH2, and CH3 each have independent sweep enable, minimum/maximum frequency, time, scale, and mode settings. The CH2 and CH3 controls appear when the corresponding channel is available and enabled. The same controls are available in the PWM generator.
 
 - **Linear** changes frequency in equal steps; **Exponential** changes it by equal ratios (logarithmic frequency spacing).
 - **Saw** ramps from minimum to maximum, steps back to minimum on the next update, and repeats.
 - **Up / down** ramps from minimum to maximum and back symmetrically, without a step at the turning points.
 - **Sweep time (per leg)** is the time for one ramp. An up/down cycle takes twice this time.
 
-Enable **Sync with CH1** in the CH2 sweep section to make CH1 the master. This is the same frequency synchronization control as in the CH2 tab: CH2 follows CH1's frequency and sweep, and its independent sweep controls are disabled without discarding their settings. Switching sync off restores independent control.
+Enable **Sync with CH1** in the CH2 or CH3 sweep section to make CH1 the master. This is the same frequency synchronization control as in the channel tab: the channel follows CH1's frequency and sweep, and its independent sweep controls are disabled without discarding their settings. Switching sync off restores independent control.
 
 Sweep is implemented in software with frequency updates approximately every 50 ms. Synchronized channels use a shared firmware frequency update when their sample lengths match, preserving the existing phase-synchronization path and configured phase offsets. Independent sweeps are not phase-locked; physical phase stability, especially at high frequencies or with different arbitrary-file lengths, remains hardware-dependent.
 
@@ -1031,7 +1031,19 @@ Pattern gen. is intended for digital patterns and protocol scenarios. It is one 
 - length or number of channels,
 - pattern reset,
 - generation and running progress,
+- **Live update** switch,
 - special settings based on the selected pattern.
+
+### Live update
+
+**Live update** is off by default. While the generator runs, the settings are locked and grid edits affect only the preview.
+
+Switch **Live update** on to apply the current preview and keep editing while the generator runs. Rapid edits are combined into one update.
+
+- Frequency-only changes adjust the sampling timer without stopping the generator.
+- Changes to the samples or I2C pin mode briefly stop the output. The button shows upload progress, and generation resumes automatically.
+
+Switching **Live update** off cancels queued changes, including edits waiting for an upload to finish. An upload already in progress still completes. The session layout saves the switch position.
 
 ### Available patterns
 
@@ -1112,7 +1124,7 @@ Typical choices:
 - clock stretching,
 - repeated start.
 
-Upon selecting an I2C pattern, the application inherently switches the respective pins to open-drain behavior according to the code, and reverts them back upon leaving the I2C pattern.
+The I2C pattern uses open-drain pins. Other patterns use push-pull pins. During generation, the pin mode changes only when the new pattern is applied.
 
 ### What to watch out for
 

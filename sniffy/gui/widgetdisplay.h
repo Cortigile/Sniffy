@@ -6,6 +6,7 @@
 #include <QString>
 #include <QLocale>
 #include <QDebug>
+#include <QTimer>
 
 #include <QtCharts/QXYSeries>
 #include <QtCharts/QSplineSeries>
@@ -23,7 +24,6 @@
 #include "widgetdialrange.h"
 #include "simplevprogressbar.h"
 
-#include "math/timing.h"
 #include "graphics/graphics.h"
 
 namespace Ui {
@@ -126,6 +126,7 @@ private:
     qreal timeAxisMin = 0;    
     int drawFlag = 0;
     QLabel *labelFloatHistNum;
+    QTimer historyLabelTimer;
 
     const int SPLITTER_LINE = 5;
 
@@ -144,7 +145,6 @@ private:
 
     void configureCustomDial();
     void configureFloatingHistoryNumber();
-    void configureDialContextMenu();
     void createHistoryChart(int historyTracesNum);
     void createHistoryList();
 
@@ -168,13 +168,6 @@ private slots:
     void listChartSwitchClickedCallback();
     void saveListClickedCallback();
     void dialHistoryValueChangedCallback(int val);
-    void dialShowMenuOnRightClickCallback(const QPoint &mousePos);
-
-    void changeHistorySizeTo100();
-    void changeHistorySizeTo300();
-    void changeHistorySizeTo500();
-    void changeHistorySizeTo700();
-    void changeHistorySizeTo1000();
 
 };
 

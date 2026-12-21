@@ -1,5 +1,18 @@
 #include "abstractmodule.h"
 #include "qstyle.h"
+#include "gui/statehelper.h"
+
+namespace {
+
+template <typename T>
+QList<T *> layoutWidgets(const QWidget *root)
+{
+    QList<T *> widgets = root->findChildren<T *>();
+    widgets.removeIf([](const T *widget) { return StateHelper::isSessionOnly(widget); });
+    return widgets;
+}
+
+} // namespace
 
 AbstractModule::AbstractModule(QObject *parent) : QObject(parent)
 {
@@ -7,13 +20,13 @@ AbstractModule::AbstractModule(QObject *parent) : QObject(parent)
 
 void AbstractModule::saveGeometry(QMap<QString, QByteArray> &layoutMap)
 {
-    QList<WidgetButtons*> listBtn = getWidget()->findChildren<WidgetButtons*>();
-    QList<WidgetDial*> listDial = getWidget()->findChildren<WidgetDial*>();
-    QList<WidgetDialRange*> listDialRange = getWidget()->findChildren<WidgetDialRange*>();
-    QList<WidgetSwitch*> listSw = getWidget()->findChildren<WidgetSwitch*>();
-    QList<widgetTab*> listTab = getWidget()->findChildren<widgetTab*>();
-    QList<WidgetSelection*> listSel = getWidget()->findChildren<WidgetSelection*>();
-    QList<WidgetTextInput*> listText = getWidget()->findChildren<WidgetTextInput*>();
+    QList<WidgetButtons*> listBtn = layoutWidgets<WidgetButtons>(getWidget());
+    QList<WidgetDial*> listDial = layoutWidgets<WidgetDial>(getWidget());
+    QList<WidgetDialRange*> listDialRange = layoutWidgets<WidgetDialRange>(getWidget());
+    QList<WidgetSwitch*> listSw = layoutWidgets<WidgetSwitch>(getWidget());
+    QList<widgetTab*> listTab = layoutWidgets<widgetTab>(getWidget());
+    QList<WidgetSelection*> listSel = layoutWidgets<WidgetSelection>(getWidget());
+    QList<WidgetTextInput*> listText = layoutWidgets<WidgetTextInput>(getWidget());
 
     for (widgetTab* tab : listTab){
         if (!tab->objectName().isEmpty()){
@@ -72,13 +85,13 @@ void AbstractModule::saveGeometry(QMap<QString, QByteArray> &layoutMap)
 
 void AbstractModule::restoreGeometry(const QMap<QString, QByteArray> &layoutMap)
 {
-    QList<WidgetButtons*> listBtn = getWidget()->findChildren<WidgetButtons*>();
-    QList<WidgetDial*> listDial = getWidget()->findChildren<WidgetDial*>();
-    QList<WidgetDialRange*> listDialRange = getWidget()->findChildren<WidgetDialRange*>();
-    QList<WidgetSwitch*> listSw = getWidget()->findChildren<WidgetSwitch*>();
-    QList<widgetTab*> listTab = getWidget()->findChildren<widgetTab*>();
-    QList<WidgetSelection*> listSel = getWidget()->findChildren<WidgetSelection*>();
-    QList<WidgetTextInput*> listText = getWidget()->findChildren<WidgetTextInput*>();
+    QList<WidgetButtons*> listBtn = layoutWidgets<WidgetButtons>(getWidget());
+    QList<WidgetDial*> listDial = layoutWidgets<WidgetDial>(getWidget());
+    QList<WidgetDialRange*> listDialRange = layoutWidgets<WidgetDialRange>(getWidget());
+    QList<WidgetSwitch*> listSw = layoutWidgets<WidgetSwitch>(getWidget());
+    QList<widgetTab*> listTab = layoutWidgets<widgetTab>(getWidget());
+    QList<WidgetSelection*> listSel = layoutWidgets<WidgetSelection>(getWidget());
+    QList<WidgetTextInput*> listText = layoutWidgets<WidgetTextInput>(getWidget());
 
     for (widgetTab* tab : listTab){
         QString key = moduleName + tab->objectName();

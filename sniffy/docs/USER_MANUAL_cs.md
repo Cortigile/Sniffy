@@ -543,7 +543,7 @@ V záložce Set nastavíte:
 
 - časovou základnu,
 - pretrigger,
-- aktivní kanály CH1 až CH4,
+- aktivní kanály CH1 až CH4 (a na deskách, které to podporují, navíc kanály CH5 až CH8),
 - trigger mode: Auto, Normal, Single, Stop,
 - trigger edge: rising nebo falling,
 - trigger channel,
@@ -906,14 +906,14 @@ Při změně frekvence nebo při sweepu se může zejména ve vyšších frekven
 
 #### Rozmítání frekvence
 
-Záložka **Sweep** vedle záložek kanálů obsahuje svisle uspořádané ovládací prvky. CH1 a CH2 mají nezávislé zapnutí sweepu, minimální a maximální frekvenci, čas, průběh a režim. Ovládání CH2 se zobrazí, pokud je druhý kanál dostupný a zapnutý. Stejné ovládání je dostupné také v PWM generátoru.
+Záložka **Sweep** vedle záložek kanálů obsahuje svisle uspořádané ovládací prvky. CH1, CH2 a CH3 mají nezávislé zapnutí sweepu, minimální a maximální frekvenci, čas, průběh a režim. Ovládání CH2 a CH3 se zobrazí, pokud je příslušný kanál dostupný a zapnutý. Stejné ovládání je dostupné také v PWM generátoru.
 
 - **Linear** mění frekvenci po stejných přírůstcích; **Exponential** ji mění ve stejném poměru (logaritmické rozložení frekvencí).
 - **Saw** zvyšuje frekvenci od minima k maximu, při další aktualizaci skočí zpět na minimum a opakuje se.
 - **Up / down** symetricky zvyšuje frekvenci k maximu a snižuje ji zpět bez skoku v bodech obratu.
 - **Sweep time (per leg)** určuje čas jednoho směru. Celý cyklus nahoru/dolů trvá dvojnásobek tohoto času.
 
-Volba **Sync with CH1** v sekci CH2 nastaví CH1 jako hlavní kanál. Jde o stejnou frekvenční synchronizaci jako v záložce CH2: druhý kanál sleduje frekvenci i sweep CH1 a jeho nezávislé ovládání sweepu je zakázané, ale nastavení se neztratí. Vypnutí synchronizace obnoví nezávislé ovládání.
+Volba **Sync with CH1** v sekci CH2 nebo CH3 nastaví CH1 jako hlavní kanál. Jde o stejnou frekvenční synchronizaci jako v záložce kanálu: kanál sleduje frekvenci i sweep CH1 a jeho nezávislé ovládání sweepu je zakázané, ale nastavení se neztratí. Vypnutí synchronizace obnoví nezávislé ovládání.
 
 Sweep je implementovaný softwarově s aktualizací frekvence přibližně každých 50 ms. Synchronizované kanály se stejnou délkou vzorků používají společnou aktualizaci frekvence ve firmwaru, tedy stávající cestu pro zachování fázové synchronizace a nastaveného fázového posunu. Nezávislé sweepy nejsou fázově svázané; skutečná stabilita fáze závisí na hardwaru, zejména při vysokých frekvencích nebo různých délkách souborů s vlastními daty.
 
@@ -1027,7 +1027,19 @@ Pattern gen. je určený pro digitální patterny a protokolové scénáře. Jde
 - délka nebo počet kanálů,
 - reset patternu,
 - generování a průběhový progress,
+- přepínač **Live update**,
 - speciální nastavení podle zvoleného patternu.
+
+### Live update (změny za běhu)
+
+Přepínač **Live update** je ve výchozím stavu vypnutý. Během generování jsou nastavení zamčená a úpravy mřížky se projeví pouze v náhledu.
+
+Zapnutím **Live update** přenesete aktuální náhled na výstup a můžete nastavení měnit za běhu. Rychlé úpravy se sloučí do jedné aktualizace.
+
+- Při změně samotné frekvence se přeladí vzorkovací časovač bez zastavení generátoru.
+- Při změně vzorků nebo režimu pinů I2C se výstup krátce zastaví. Tlačítko ukazuje průběh nahrávání a generování se pak automaticky obnoví.
+
+Vypnutím **Live update** zrušíte čekající aktualizace včetně těch, které čekají na dokončení nahrávání. Již zahájené nahrávání se dokončí. Stav přepínače se ukládá s rozložením session.
 
 ### Dostupné patterny
 
@@ -1108,7 +1120,7 @@ Typické volby:
 - clock stretching,
 - repeated start.
 
-Při zvolení I2C patternu aplikace podle kódu přepíná příslušné piny do open-drain chování, a při opuštění I2C patternu je vrací zpět.
+Pattern I2C používá příslušné piny v režimu open-drain, ostatní patterny v režimu push-pull. Za běhu se režim pinů změní až při přenosu nového patternu na výstup.
 
 ### Na co si dát pozor
 

@@ -61,7 +61,7 @@ LoginDialog::LoginDialog(Authenticator *authenticator, QWidget *parent) :
     // Logout label (clickable) placed just before primary action buttons
     logoutLabel = new ClickableLabel(this);
     logoutLabel->setText("Logout");
-    logoutLabel->setStyleSheet("color: " + Graphics::palette().textLabel + "; text-decoration: underline; cursor: pointer;");
+    logoutLabel->setStyleSheet("color: " + Graphics::palette().textLabel + "; text-decoration: underline;");
     logoutLabel->setToolTip("Click to logout");
     logoutLabel->setCursor(Qt::PointingHandCursor);
     layout->addWidget(logoutLabel);

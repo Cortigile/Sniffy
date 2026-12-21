@@ -9,6 +9,7 @@ But it can be easily coppied so we can keep some template file.
 */
 #include "scopewindow.h"
 #include "ui_scopewindow.h"
+#include "gui/statehelper.h"
 
 // Includes moved from header to implementation to reduce coupling
 #include "panelsettings.h"
@@ -489,18 +490,7 @@ void ScopeWindow::channelEnableCallback(int buttonStatus){
         buttonStatus = 1;
     }
     if (inputSpec && !inputSpec->extraInputs.isEmpty()) {
-        QSet<int> used;
-        const auto inputs = selectedExtraInputs();
-        QString error;
-        for (int i = 0; i < inputs.size(); ++i) {
-            if (!(buttonStatus & (1 << (inputSpec->maxADCChannels + i)))) continue;
-            if (used.contains(inputs[i].gpio))
-                error = tr("Pin %1 is already selected. Choose another pin.").arg(inputs[i].name());
-            else if (pinConflict)
-                error = pinConflict(inputs[i]);
-            if (!error.isEmpty()) break;
-            used.insert(inputs[i].gpio);
-        }
+        const QString error = extraInputConflict(buttonStatus);
         if (!error.isEmpty()) {
             for (int i = 0; i < MAX_SCOPE_CHANNELS; ++i)
                 panelSet->buttonsChannelEnable->setChecked(lastMask & (1 << i), i);
@@ -826,7 +816,20 @@ void ScopeWindow::restoreGUIAfterStartup()
     panelSet->dialVerticalScale->setColor(Graphics::getChannelColor(vertical));
     panelSet->dialVerticalShift->setColor(Graphics::getChannelColor(vertical));
 
-    channelEnableCallback(panelSet->buttonsChannelEnable->getStatus());
+    // Close keeps the extra-input selection, but another module may have taken a pin since.
+    int status = panelSet->buttonsChannelEnable->getStatus();
+    int channel = -1;
+    QString conflict, error;
+    while (!(error = extraInputConflict(status, &channel)).isEmpty()) {
+        panelSet->buttonsChannelEnable->setChecked(false, channel);
+        status &= ~(1 << channel);
+        conflict = error;
+    }
+    channelEnableCallback(status);
+    if (!conflict.isEmpty()) {
+        panelAdvanced->scanInfo->setValue(conflict);
+        panelAdvanced->scanInfo->show();
+    }
     cursorTypeCallback(panelCursors->cursorTypeButtons->getSelectedIndex());
     triggerChannelCallback(panelSet->buttonsTriggerChannel->getSelectedIndex());
     resolutionChangedCallback(panelAdvanced->resolutionButtons->getSelectedIndex());
@@ -936,7 +939,7 @@ void ScopeWindow::configureInputs(const ScopeSpec *spec)
         const auto &options = spec->extraInputs[group];
         const QString label = tr("CH%1 (with CH%2)").arg(spec->maxADCChannels + group + 1).arg(group + 1);
         auto *selector = new WidgetSelection(this, label);
-        selector->setObjectName({});
+        StateHelper::markSessionOnly(selector);
         selector->setAccessibleName(label);
         int initial = -1;
         for (const auto &option : options) {
@@ -966,6 +969,27 @@ QList<ScopeInput> ScopeWindow::selectedExtraInputs() const
     for (int i = 0; i < panelAdvanced->pinSelectors.size(); ++i)
         inputs.append(inputSpec->extraInputs.at(i).at(panelAdvanced->pinSelectors[i]->getSelectedIndex()));
     return inputs;
+}
+
+QString ScopeWindow::extraInputConflict(int mask, int *channel) const
+{
+    QSet<int> used;
+    const auto inputs = selectedExtraInputs();
+    for (int i = 0; i < inputs.size(); ++i) {
+        const int index = inputSpec->maxADCChannels + i;
+        if (!(mask & (1 << index))) continue;
+        QString error;
+        if (used.contains(inputs[i].gpio))
+            error = tr("Pin %1 is already selected. Choose another pin.").arg(inputs[i].name());
+        else if (pinConflict)
+            error = pinConflict(inputs[i]);
+        if (!error.isEmpty()) {
+            if (channel) *channel = index;
+            return error;
+        }
+        used.insert(inputs[i].gpio);
+    }
+    return {};
 }
 
 void ScopeWindow::setMappingPending(bool pending, const QString &error)

@@ -62,6 +62,8 @@ public:
     explicit widgetChart(QWidget *parent = nullptr, int maxTraces = 1);
     ~widgetChart();
 
+    static void prepareWindowForCharts(QWidget *window);
+
     EventSelection eventSel = EventSelection::CLICKS_ONLY;
 
     void clearAll();
@@ -117,6 +119,10 @@ public:
 
     // Disable context menu entries for selecting series style (spline/line/points)
     void setAllowStyleSelection(bool allow);
+
+    // Trace series switch to OpenGL once the chart is visible with a non-empty plot area;
+    // false keeps raster rendering.
+    void setOpenGLAllowed(bool allowed);
 
     void setHorizontalCursor(int channelIndex, qreal value, Cursor type);
     void setVerticalCursor(int channelIndex, qreal value, Cursor type);
@@ -217,6 +223,9 @@ private:
     void applySeriesPenWidth();
 
     void createSeries(QAbstractSeries *series);
+    bool openGLAllowed = true;
+    bool openGLSeriesEnabled = false;
+    void enableOpenGLSeries();
 
     bool eventFilter(QObject *obj, QEvent *event) override;
     bool event(QEvent *event) override;

@@ -146,11 +146,13 @@ void Scope::writeConfiguration(){
     timeAndMemoryHandle->setMaxParams(specification->memorySize,
         specification->maxADCChannels + specification->extraInputs.size(), specification->scanGroups);
     comm->write(moduleCommandPrefix+":"+cmd->SCOPE_ADC_CHANNEL_DEAFULT+";");
-    scpWindow->setNumChannels(specification->maxADCChannels);
+    // Other modules share the scope ADC; restore the depth before a kept extra-input
+    // selection is re-applied, because the MCU checks the paired buffer against it.
+    setResolution(config->ADCresolution);
+    scpWindow->setNumChannels(specification->maxADCChannels + scpWindow->selectedExtraInputs().size());
     scpWindow->restoreGUIAfterStartup();
     scpWindow->setRealSamplingRateAndLlength(config->realSamplingRate,config->dataLength);
 
-    setResolution(config->ADCresolution);
     setDataLength(config->dataLength);
     setSamplingFrequency(config->requestedSamplingRate);
     updateTriggerLevel(config->triggerLevelPercent);
@@ -171,7 +173,15 @@ QByteArray Scope::getConfiguration(){
 }
 
 Scope::~Scope(){
-    stopModule();
+    // Disconnecting already stopped an active scope while the port was open, so an inactive
+    // scope only needs its worker threads stopped; another STOP would hit the closed port.
+    if (isActive()) {
+        stopModule();
+        return;
+    }
+    measCalc->exit();
+    mathCalc->exit();
+    FFTCalc->exit();
 }
 
 void Scope::stopModule(){
@@ -183,9 +193,10 @@ void Scope::stopModule(){
         clearCaptures();
     }
     if (!specification->extraInputs.isEmpty()) {
+        // Release the extra inputs but keep their selection; reopening applies it again.
         inputMapping = "----";
         captureMask = 0;
-        scpWindow->configureInputs(specification);
+        if (scpWindow) scpWindow->setMappingPending(false);
         specification->applyExtraPins({}, 0);
     }
     measCalc->exit();
@@ -413,8 +424,9 @@ void Scope::applyMapping(const QByteArray &mapping, int enabled)
         const QSignalBlocker blocker(timeAndMemoryHandle);
         timeAndMemoryHandle->setNumOfChannels(count);
     }
-    // Shrink before the MCU partitions its buffer; expand only after X_OK.
-    if (config->dataLength < oldLength) setDataLength(config->dataLength);
+    // Shrink before the MCU partitions its buffer; expand only after X_OK. A paired
+    // layout always resends the length, as another module may have changed it.
+    if (captureMask || config->dataLength < oldLength) setDataLength(config->dataLength);
     scpWindow->setMappingPending(true);
     comm->write(cmd->SCOPE, cmd->SCOPE_EXTRA_INPUTS, mapping);
 }

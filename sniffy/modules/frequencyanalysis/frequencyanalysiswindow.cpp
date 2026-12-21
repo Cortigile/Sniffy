@@ -446,7 +446,7 @@ FrequencyAnalysisWindow::FrequencyAnalysisWindow(QWidget *parent) : QWidget(pare
     viewSettings->addWidget(m_combinedPlot);
     m_showUncertainty = new WidgetButtons(m_settingsTabs, 1, ButtonTypes::CHECKABLE);
     m_showUncertainty->setObjectName(QStringLiteral("showUncertainty"));
-    m_showUncertainty->setText(tr("Uncertainty band").arg(uncertaintyBandSigma));
+    m_showUncertainty->setText(tr("Uncertainty band"));
     m_showUncertainty->setChecked(false, 0);
     m_showUncertainty->setToolTip(tr(
         "Approximate +/-%1 sigma combined uncertainty. Uses the larger of coherence scatter "

@@ -188,6 +188,7 @@
         "Pattern generatordialUartDataBits": "QCAAAAAAAAAAAAAUQBQAAAAAAABAIgAAAAAAAA==",
         "Pattern generatordialUserDefFreq": "QI9AAAAAAAAAAAK8P4R64UAAAABBQk+AAAAAAA==",
         "Pattern generatordialUserDefLength": "QCAAAAAAAAAAAAHqQAAAAAAAAABAWQAAAAAAAA==",
+        "Pattern generatorswitchPattGenLiveUpdate": "TA==",
         "Sync PWMsyncPwmDutyCh1": "QDkAAAAAAAAAAAK8AAAAAAAAAABAWQAAAAAAAA==",
         "Sync PWMsyncPwmDutyCh2": "QDkAAAAAAAAAAAK8AAAAAAAAAABAWQAAAAAAAA==",
         "Sync PWMsyncPwmDutyCh3": "QDkAAAAAAAAAAAK8AAAAAAAAAABAWQAAAAAAAA==",

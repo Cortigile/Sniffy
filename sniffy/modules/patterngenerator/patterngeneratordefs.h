@@ -15,6 +15,9 @@
 #define PATT_DEFAULT_GEN_FREQ 1000
 #define PATT_DEFAULT_DATA_LENGTH 8
 
+// Minimum interval between live updates pushed to the device while generating
+#define PATT_LIVE_UPDATE_INTERVAL_MS 100
+
 enum class ModeRW
 {
     READ = 0,

@@ -178,6 +178,25 @@ private slots:
         window.reset();
     }
 
+    void deviceMenuReflectsStartupDock()
+    {
+        auto *device = mediator->getDevice();
+        auto *button = device->getModuleControlWidget()->findChild<QPushButton *>("pushButton_name");
+        auto *dock = window->findChild<ModuleDockWidget *>("Device");
+        QVERIFY(button && dock);
+
+        mediator->ShowDeviceModule();
+        QVERIFY(!dock->isHidden());
+        QVERIFY(button->isChecked());
+
+        button->click();
+        QVERIFY(dock->isHidden());
+        button->click();
+        QVERIFY(!dock->isHidden());
+        device->closeModule();
+        QVERIFY(!button->isChecked());
+    }
+
     void fastPaidRenewal_data()
     {
         QTest::addColumn<QString>("tier");
@@ -617,6 +636,20 @@ private slots:
         open();
         QVERIFY(!mediator->getIsDemoFirmware());
         QVERIFY(visibleValues().filter("Demo firmware").isEmpty());
+    }
+
+    void lateFrameForStoppedModuleIsQuiet()
+    {
+        static QStringList messages;
+        messages.clear();
+        const QtMessageHandler previous = qInstallMessageHandler(
+            [](QtMsgType, const QMessageLogContext &, const QString &message) { messages.append(message); });
+        mediator->parseData("OSCPOSC_late");
+        mediator->parseData("ZZZZunknown");
+        qInstallMessageHandler(previous);
+        const QStringList unrouted = messages.filter("not passed to any module");
+        QCOMPARE(unrouted.size(), 1);
+        QVERIFY(unrouted.first().contains("ZZZZunknown"));
     }
 
     void demoFlashUsesPublicEndpointWithoutUid()

@@ -1,4 +1,6 @@
 #include <QtTest>
+#include <QListView>
+#include <QMenu>
 #include <QToolButton>
 #include "modules/voltmeter/voltmeter.h"
 #include "communication/comms.h"
@@ -145,6 +147,37 @@ private slots:
         click(buttons(window, "buttonView"), 0);
         click(buttons(window, "buttonView"), 1);
         verifyColors();
+    }
+
+    void displayHistoryChangesWithoutNestedEventLoop()
+    {
+        bool processedEvents = false;
+        QString style;
+        WidgetDisplay display("History", "Channel", style, false);
+        auto *dial = display.findChild<QDial *>("dialHistory");
+        auto *list = display.findChild<QListView *>();
+        QVERIFY(dial && list);
+
+        QTimer::singleShot(0, &display, [&processedEvents] {
+            processedEvents = true;
+            if (auto *popup = QApplication::activePopupWidget())
+                popup->close();
+        });
+        dial->setValue(300);
+        QVERIFY(!processedEvents);
+        for (int i = 0; i < 150; ++i)
+            display.appendNewHistorySample("", i, " V");
+        QCOMPARE(list->model()->rowCount(), 150);
+
+        dial->customContextMenuRequested(QPoint());
+        QVERIFY(!processedEvents);
+        auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu && !menu->actions().isEmpty());
+        menu->actions().first()->trigger();
+        menu->close();
+        QCOMPARE(dial->value(), 100);
+        QCOMPARE(list->model()->rowCount(), 100);
+        QCOMPARE(list->model()->index(99, 0).data().toString(), QString("51.0: 50 V"));
     }
 
     void consolidatedHistoryControls()

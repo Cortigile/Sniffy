@@ -95,9 +95,13 @@ ArbGenPanelSettings::ArbGenPanelSettings(QVBoxLayout *destination, bool isPWMbas
         dialFreqCh[i] = new WidgetDialRange(parent,"Frequency",i);
         dialFreqCh[i]->setObjectName("arbGenfreq"+chNStr);
         dialFreqCh[i]->setNumOfDecimals(3);
-        dialFreqCh[i]->setRange(0.01,1000000,"Hz",1,0.01,1000,true);
+        if(isPWMbased){
+            dialFreqCh[i]->setRange(0.01,100000,"Hz",1,0.01,0.2,true);
+        }else{
+            dialFreqCh[i]->setRange(0.01,1000000,"Hz",1,0.01,1000,true);
+        }
         dialFreqCh[i]->setColor(Graphics::getChannelColor(i));
-    dialFreqCh[i]->setAdditionalLabelColor(Graphics::palette().textLabel);
+        dialFreqCh[i]->setAdditionalLabelColor(Graphics::palette().textLabel);
         verChanBox->addWidget(dialFreqCh[i]);
 
         if(i!=0){
@@ -122,7 +126,7 @@ ArbGenPanelSettings::ArbGenPanelSettings(QVBoxLayout *destination, bool isPWMbas
 
         dialAmplitudeCh[i] = new WidgetDialRange(parent ,"Amplitude",i);
         dialAmplitudeCh[i]->setObjectName("arbGenAmpl" + chNStr);
-        dialAmplitudeCh[i]->setRange(-3.3,6.6,"V",0.05,0.01,1.65);
+        dialAmplitudeCh[i]->setRange(-3.3,6.6,"V",0.05,0.01,isPWMbased ? 1.0 : 1.65);
         dialAmplitudeCh[i]->setColor(Graphics::getChannelColor(i));
         dialAmplitudeCh[i]->hideUnitSelection();
         verChanBox->addWidget(dialAmplitudeCh[i]);

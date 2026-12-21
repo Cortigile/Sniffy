@@ -17,7 +17,7 @@ import sys
 
 try:
     from mcp.server import Server
-    from mcp.server.stdio import run_server
+    from mcp.server.stdio import stdio_server
     from mcp.types import Tool, TextContent
 except ImportError:
     print(
@@ -1256,4 +1256,9 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
 
 def main():
     import asyncio
-    asyncio.run(run_server(app))
+
+    async def run():
+        async with stdio_server() as (read, write):
+            await app.run(read, write, app.create_initialization_options())
+
+    asyncio.run(run())

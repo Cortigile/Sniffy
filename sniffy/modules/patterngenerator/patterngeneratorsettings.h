@@ -10,6 +10,7 @@
 #include "gui/widgetselection.h"
 #include "gui/widgetbuttons.h"
 #include "gui/widgetdialrange.h"
+#include "gui/widgetswitch.h"
 
 #include "patterngeneratorspec.h"
 #include "patterngeneratorconfig.h"
@@ -22,6 +23,7 @@ public:
     explicit PatternGeneratorSettings(QVBoxLayout *destination, PatternGeneratorConfig *config, QWidget *parent = nullptr);
 
     WidgetButtons *buttonStart = nullptr;
+    WidgetSwitch *switchLiveUpdate = nullptr;
     WidgetButtons *buttonSetDefault = nullptr;
 
     WidgetSelection *comboPatternSelection = nullptr;
@@ -94,6 +96,7 @@ public:
     void restoreSettingsAfterStartup(void);
     void setSpecification(PatternGeneratorSpec *spec);
     void enableGuiComponents(bool enable);
+    bool isLiveUpdateEnabled() const;
     void showComponents(int pattIndex, bool visible);
     bool isI2CPatternIndex(int index) const;
     const QList<QString>& getPatternList() const { return pattList; }

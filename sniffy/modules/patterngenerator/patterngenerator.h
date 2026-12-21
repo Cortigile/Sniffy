@@ -30,10 +30,14 @@ public slots:
 private:
     PatternGeneratorConfig *config;
     PatternGeneratorWindow *pattGenWindow;   
-    GenCommons *genComms;    
+    GenCommons *genComms = nullptr;
 
     bool dataBeingUploaded = false;
     bool i2cPinsOdEnabled = false; // track current OD configuration for I2C pins
+
+    // Snapshot of what is currently on the device, used by live update to choose retune vs. re-upload
+    QList<patttype> uploadedPattern;
+    qreal uploadedSamplingFreq = 0;
 
     void startGenerator();
     void stopGenerator();
@@ -46,6 +50,7 @@ private:
 private slots:
     void startGeneratorCallback();
     void stopGeneratorCallback();
+    void liveUpdateCallback();
 };
 
 #endif // PATTERNGENERATOR_H

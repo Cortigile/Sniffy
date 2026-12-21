@@ -1,6 +1,6 @@
 #include "widgetdisplay.h"
 #include "ui_widgetdisplay.h"
-#include <QTimer>
+#include <QMenu>
 
 WidgetDisplay::WidgetDisplay(QString name, QString firstLabelText, QString &unitsStyleSheet,
                              bool showPrgrssBar, int historyTracesNum, int historySize,
@@ -70,8 +70,6 @@ WidgetDisplay::WidgetDisplay(QString name, QString firstLabelText, QString &unit
     connect(ui->pushButton_save, SIGNAL(clicked()),
             this, SLOT(saveListClickedCallback()));
 
-    connect(ui->dial, SIGNAL(customContextMenuRequested(const QPoint &)),
-            this, SLOT(dialShowMenuOnRightClickCallback(const QPoint &)));
     connect(ui->dial, SIGNAL(valueChanged(int)),
             this, SLOT(dialHistoryValueChangedCallback(int)));
 }
@@ -410,6 +408,16 @@ void WidgetDisplay::configureCustomDial(){
     ui->dial->setPageStep(100);
     ui->dial->setSingleStep(20);
     ui->dial->setCustomGraphics(Graphics::palette().styleCustomDialsUsed);
+
+    auto *menu = new QMenu(tr("Context menu"), ui->dial);
+    for (int size : {100, 300, 500, 700, 1000}) {
+        menu->addAction(QString::number(size), this, [this, size] {
+            ui->dial->setValue(size);
+        });
+    }
+    connect(ui->dial, &QWidget::customContextMenuRequested, menu, [this, menu](const QPoint &pos) {
+        menu->popup(ui->dial->mapToGlobal(pos));
+    });
 }
 
 void WidgetDisplay::configureFloatingHistoryNumber(){
@@ -420,6 +428,8 @@ void WidgetDisplay::configureFloatingHistoryNumber(){
     labelFloatHistNum->setStyleSheet("QLabel{background-color:"+Graphics::palette().windowApp+";}");
     labelFloatHistNum->hide();
     labelFloatHistNum->setNum(100);
+    historyLabelTimer.setSingleShot(true);
+    connect(&historyLabelTimer, &QTimer::timeout, labelFloatHistNum, &QWidget::hide);
 }
 
 void WidgetDisplay::createHistoryChart(int historyTracesNum){
@@ -601,51 +611,5 @@ void WidgetDisplay::dialHistoryValueChangedCallback(int val){
     ui->dial->setToolTip(str);
 
     labelFloatHistNum->show();
-    Timing *timer = new Timing();
-    timer->sleep(450);
-    labelFloatHistNum->hide();
-}
-
-void WidgetDisplay::dialShowMenuOnRightClickCallback(const QPoint &mousePos){
-    QMenu menu(tr("Context menu"), this);
-
-    QAction s100("100", this);
-    QAction s300("300", this);
-    QAction s500("500", this);
-    QAction s700("700", this);
-    QAction s1000("1000", this);
-
-    connect(&s100, SIGNAL(triggered()), this, SLOT(changeHistorySizeTo100()));
-    connect(&s300, SIGNAL(triggered()), this, SLOT(changeHistorySizeTo300()));
-    connect(&s500, SIGNAL(triggered()), this, SLOT(changeHistorySizeTo500()));
-    connect(&s700, SIGNAL(triggered()), this, SLOT(changeHistorySizeTo700()));
-    connect(&s1000, SIGNAL(triggered()), this, SLOT(changeHistorySizeTo1000()));
-
-    menu.addAction(&s100);
-    menu.addAction(&s300);
-    menu.addAction(&s500);
-    menu.addAction(&s700);
-    menu.addAction(&s1000);
-
-    menu.exec(mapToGlobal(mousePos));
-}
-
-void WidgetDisplay::changeHistorySizeTo100(){
-    recalcHistorySizeAndSetDial(historySize = 100);
-}
-
-void WidgetDisplay::changeHistorySizeTo300(){
-    recalcHistorySizeAndSetDial(historySize = 300);
-}
-
-void WidgetDisplay::changeHistorySizeTo500(){
-    recalcHistorySizeAndSetDial(historySize = 500);
-}
-
-void WidgetDisplay::changeHistorySizeTo700(){
-    recalcHistorySizeAndSetDial(historySize = 700);
-}
-
-void WidgetDisplay::changeHistorySizeTo1000(){
-    recalcHistorySizeAndSetDial(historySize = 1000);
+    historyLabelTimer.start(450);
 }

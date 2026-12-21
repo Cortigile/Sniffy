@@ -1,6 +1,7 @@
 #include "paneladvanced.h"
 #include "scopedefs.h"
 #include "channelbuttons.h"
+#include "gui/statehelper.h"
 #include <cmath>
 
 PanelAdvanced::PanelAdvanced(QVBoxLayout *destination, QWidget *parent)
@@ -15,7 +16,7 @@ PanelAdvanced::PanelAdvanced(QVBoxLayout *destination, QWidget *parent)
     resolutionButtons->setText("12 bit",1);
 
     extraChannels = new WidgetSwitch(parent, "Off", "On", "Extra channels");
-    extraChannels->setObjectName({});
+    StateHelper::markSessionOnly(extraChannels);
     extraChannels->setAccessibleName("Extra channels");
     extraChannels->hide();
     destination->addWidget(extraChannels);
@@ -28,6 +29,8 @@ PanelAdvanced::PanelAdvanced(QVBoxLayout *destination, QWidget *parent)
 
     destination->addWidget(new WidgetSeparator(parent,"Mode"));
     modeButtons = new WidgetButtons(parent, 2, ButtonTypes::RADIO, "", 0);
+    // Layout restore only checks the button; it would not switch the chart to XY.
+    StateHelper::markSessionOnly(modeButtons);
     modeButtons->setText("Normal", 0);
     modeButtons->setText("XY", 1);
     destination->addWidget(modeButtons);
@@ -60,8 +63,9 @@ PanelAdvanced::PanelAdvanced(QVBoxLayout *destination, QWidget *parent)
     vmax->setObjectName("scopeVoltageMax");
     destination->addWidget(vmax);
 
-    // Leave the object name empty so restoring a layout cannot activate the override.
+    // Session-only so restoring a layout cannot activate the override.
     auto *rangeMode = new WidgetSwitch(parent, "Firmware", "Custom");
+    StateHelper::markSessionOnly(rangeMode);
     rangeMode->setAccessibleName("Voltage range");
     rangeMode->setColor(Graphics::palette().controls);
     destination->addWidget(rangeMode);
@@ -130,7 +134,7 @@ PanelAdvanced::PanelAdvanced(QVBoxLayout *destination, QWidget *parent)
     destination->addWidget(new WidgetSeparator(parent,"Signal averaging"));
     averagingMode = new WidgetSwitch(parent, "Off", "On", "Averaging");
     // Session-only: restoring widget geometry must not silently enable averaging.
-    averagingMode->setObjectName(QString());
+    StateHelper::markSessionOnly(averagingMode);
     averagingMode->setAccessibleName("Averaging");
     destination->addWidget(averagingMode);
     averageWindowLabel = new WidgetLabel(parent, "Window", "16 captures");

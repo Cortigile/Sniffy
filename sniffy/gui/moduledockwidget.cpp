@@ -65,6 +65,9 @@ ModuleDockWidget::ModuleDockWidget(QWidget *parent, QString title) : QDockWidget
 
 ModuleDockWidget::~ModuleDockWidget()
 {
+    // ~QDockWidget reparents the dock to nullptr, which drops the GL contexts of OpenGL chart
+    // series inside it; QtCharts then warns when those charts are deleted without a context.
+    delete widget();
 }
 
 void ModuleDockWidget::showHoldButton(bool show){

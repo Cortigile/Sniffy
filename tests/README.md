@@ -1,5 +1,11 @@
 # Regression Tests
 
+## Linux ST-Link flashing
+
+The [Linux release workflow](../.github/workflows/release.yml) compiles `stlink_flash_test.c`
+with Sniffy's bundled headers and the actual release archive. It simulates register reads to
+check busy and idle detection for each supported flash family without connecting a board.
+
 ## Browser firmware flashing (WebUSB ST-Link)
 
 ```powershell
@@ -71,7 +77,9 @@ resets, complete-frame validation, history navigation, and acquisition pause/res
 EX fixtures cover full eight-channel and sparse CH8 frames at both resolutions,
 Math migration, C562RE grouped memory limits, pin conflicts, triggering, remapping
 without clearing the displayed capture, CH5-CH8 measurement-button colors
-and stop/timeout recovery. The frequency-analysis suite also exercises a six-channel
+and stop/timeout recovery. Closing and reopening the module keeps the extra-channel
+selection, re-sends the paired data depth and length before `XCHN`, and drops an extra
+channel whose pin another module took while the scope was closed. The frequency-analysis suite also exercises a six-channel
 scope configuration and pin release on handoff with an injected transport, so
 discovery waits cannot open a physically attached board.
 History navigation also checks the top-slider arrow buttons, their placement and end-of-history
@@ -88,6 +96,9 @@ control synchronization, voltage scale/offset conversion, and panning away from 
 They also check the extra significant
 digit in difference/frequency readings, SI prefixes, and equal-cursor frequency handling.
 Stable-trigger noise reduction and physical stop/resume timing still need board testing.
+On Windows, run `scope_tests.exe -platform windows firstChartKeepsNativeWindow openGLWaitsForVisiblePlotArea`
+to check that the first accelerated chart preserves the native window handle and that collapsed
+charts wait for a visible plot before enabling OpenGL. The offscreen plugin cannot test that transition.
 
 ## Voltmeter
 
@@ -103,6 +114,8 @@ The Qt, compiler-runtime, libusb, and ST-Link DLL directories must be on `PATH` 
 on Windows. The tests use Qt's offscreen platform, require no connected board, and cover
 configuration compatibility, session and mode restoration, input-selection limits, sampling
 counts, memory-limited period options, and reference/multimode capture sequencing.
+The shared Voltmeter/Counter history test changes the dial and selects a preset, checking
+that neither opens a nested event loop and that shrinking the history keeps the newest samples.
 They also check that the entire Sampling control (label, Normal and Multimode)
 stays hidden without input capabilities, saved
 Multimode sessions fall back to Normal until discovery succeeds, and reconnecting
@@ -142,7 +155,8 @@ The Qt, compiler-runtime, libusb, and ST-Link DLL directories must be on `PATH` 
 Windows. Tests run offscreen without a connected board and cover user-defined grid
 edits across length changes, restoration of temporarily hidden ticks, pattern
 switching, reset of visible and hidden edits without changing the tick count, and
-unchanged regeneration of counter, binary, and Gray-code patterns.
+unchanged regeneration of counter, binary, and Gray-code patterns. They also cover
+live edits during upload and cancellation of queued edits when Live update is off.
 
 ## Frequency analysis
 
