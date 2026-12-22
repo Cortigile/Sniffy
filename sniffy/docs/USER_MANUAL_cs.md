@@ -515,6 +515,7 @@ Mass Erase:
 | PWM generator | PWM generování přes variantu generátoru | PWM s doplňkovými parametry |
 | Pattern gen. | digitální patterny a protokoly | UART, SPI, I2C, kódování |
 | Voltage source | DC napěťové výstupy | reference, bias, testování |
+| Bus | řízení nebo pasivní sledování I2C a SPI | vyhledání zařízení, přenos a záznam dat (G474RE, EX) |
 
 ### Ne každá deska nabízí stejné moduly a limity
 
@@ -1218,6 +1219,66 @@ Analýza používá **cílený Fourierův spektrální vzorek s flat-top oknem n
 Modul ověřuje **skutečnou vzorkovací frekvenci vrácenou přístrojem**, nikoli pouze požadovanou hodnotu. V aliasovém režimu může provést **až osm opakovaných pokusů s rozladěnou vzorkovací frekvencí**, aby našel použitelný záznam. Pokud skutečná hodnota stále nesplňuje požadavky na vzorkování, měření skončí výslovnou chybou místo přijetí neplatného výsledku. Tyto pokusy nezaručují měřitelnost libovolné fyzické frekvence.
 
 Ruční ovládání skew již není dostupné. Fáze představuje změřený relativní fázový posun CH2/CH1; rozdíly časování kanálů a analogového vstupu se automaticky nekalibrují. Hodnoty skew ze starší session se při načtení nového ovládání ignorují. Grafy nedokládají kalibrovanou přesnost amplitudy/fáze, zaručenou použitelnou analogovou šířku pásma ani ověření na hardware.
+
+## 16A. Bus: I2C a SPI (NUCLEO-G474RE, EX)
+
+V okně **Bus** můžete nezávisle ovládat dvě sběrnice. V režimu **Controller** deska
+řídí přenos, v režimu **Listener** pasivně sleduje existující zapojení. Otevření okna,
+přepnutí záložky ani obnovení nastavení přenos nespustí. Pokud stejné piny používá
+logický analyzátor, nejdříve je uvolněte. Zapojení najdete také na záložce **Help**.
+
+### Zapojení
+
+Používejte **logické úrovně 3,3 V a společnou zem**. Šipky ukazují směr signálu.
+Obě linky I2C potřebují externí pull-up rezistory na 3,3 V. PB8 slouží i jako BOOT0:
+pokud deska čte tento pin při resetu, připojte pull-up na SCL až po spuštění.
+Nepřipojujte současně dva aktivní řadiče.
+
+```text
+I2C Controller       zařízení         I2C Listener         stávající sběrnice
+PB8 D15  <---------> SCL              PB8 D15  <---------- SCL
+PB9 D14  <---------> SDA              PB9 D14  <---------- SDA
+GND      ----------- GND              GND      ----------- GND
+
+SPI Controller       periferie        SPI Listener         stávající sběrnice
+PB13 CN10-30 ------> SCK              PB13 CN10-30 <------ SCK
+PB15 CN10-26 ------> MOSI             PB15 CN10-26 <------ MOSI
+PA10 D2      <------ MISO             PA10 D2      <------ MISO
+PB5  D4      ------> CS0              PB5  D4      <------ CS (volitelně)
+PA8  D7      ------> CS1              GND          ------- GND
+PD2  CN7-4   ------> CS2
+GND          ------- GND
+```
+
+### Ovládání
+
+- **I2C Controller:** zvolte 100 nebo 400 kHz a stiskněte **Initialize**. Vyhledání
+  adres (**Scan**) může ovlivnit připojená zařízení. Zadávejte neposunuté adresy
+  0x08–0x77. Pro přímý přenos zvolte **None (raw)** a nastavte registr na 0, jinak
+  vyberte 8bitový nebo 16bitový registr. Číst i zapisovat lze 1–256 bajtů. Data lze
+  vynechat jen při zápisu samotné adresy registru. Periodicky lze číst až ze čtyř
+  adres, jedna úloha na adresu. Před vyhledáváním zařízení tyto úlohy zastavte.
+- **SPI Controller:** zvolte režim 0–3, pořadí bitů, takt a pouze potřebné výstupy CS
+  aktivní v nule. Po inicializaci vyberte jeden CS a odešlete 1–256 bajtů. Řadič
+  vždy používá 8bitová slova. Například při odeslání `9F 00 00 00` obdržíte všechny
+  čtyři bajty. Každý CS může mít jednu periodickou úlohu.
+- **Listener:** připojte vstupy paralelně a stiskněte **Start listening**. I2C čeká
+  na START. Detail řádku ukazuje ACK/NACK a opakovaný START. Poslední NACK při čtení
+  je normální. U SPI nastavte správný režim, pořadí bitů a šířku slova (4–16 bitů,
+  výchozí 8). S CS0 se čeká na novou aktivaci. Bez CS se skupiny určují podle pauz,
+  ale nelze zaručit zarovnání slov ani určit zařízení. **Resync** zahájí novou
+  skupinu. Rychlé hrany mohou uniknout i bez hlášeného přetečení.
+
+**Pause live** pozastaví jen automatické načítání. **Next** načte jednu dávku. Každá
+fronta na desce pojme 16 záznamů a při zaplnění zahodí nejstarší. Sledujte zvlášť
+zahozené záznamy, vynechané termíny a přetečení při snímání. **Clear view** smaže
+jen místní historii. **Clear MCU buffer** zahodí nevyčtené záznamy vybrané sběrnice,
+při volbě **All** obou sběrnic. **Stop** zachová frontu. Před **Release** ji dočtěte, protože
+uvolněním pinů se nevyčtená data zahodí. Před změnou režimu piny uvolněte.
+
+> Při výpadku aplikace nebo prohlížeče může napájená deska dál periodicky vysílat.
+> Před spuštěním zkontrolujte data TX, CS a periodu. Před odpojením použijte
+> **Stop both** a ověřte, že se obě sběrnice zastavily.
 
 ## 17. Konflikty modulů a pinů
 

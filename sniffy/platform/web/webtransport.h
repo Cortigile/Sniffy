@@ -4,6 +4,7 @@
 #include "communication/itransport.h"
 
 #include <QByteArray>
+#include <QTimer>
 
 // ITransport backed by the browser's Web Serial API (see webserial.js).
 // Same contract as the native Comms: request ids are monotonic and connectionClosed is only
@@ -38,6 +39,7 @@ private:
     void startScan(bool requestPermission);
 
     QByteArray rxBuffer;
+    QTimer busFrameTimer;
     QList<DeviceDescriptor> scanResults;
     quint64 connectionRequest = 0;
     quint64 pendingCloseRequest = 0;

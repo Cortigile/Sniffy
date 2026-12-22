@@ -47,6 +47,8 @@ WebTransport::WebTransport(QObject *parent) : ITransport(parent)
                        &WebTransport::onScanDoneCallback);
 
     connect(this, &ITransport::dataWrite, this, &WebTransport::writeToBrowser);
+    busFrameTimer.setSingleShot(true);
+    connect(&busFrameTimer, &QTimer::timeout, this, &WebTransport::handleError);
 
     // Ports the user already granted show up without another prompt, like auto-detect on desktop.
     QTimer::singleShot(0, this, [this] { startScan(false); });
@@ -67,6 +69,7 @@ void WebTransport::open(DeviceDescriptor device)
 
     ++connectionRequest;
     activityEnabled = true;
+    busFrameTimer.stop();
     rxBuffer.clear();
     const int index = device.port.mid(int(sizeof(kPortPrefix)) - 1).toInt();
     sniffy_serial_open(index, device.speed > 0 ? device.speed : ProtocolCodec::serialBaudRate, kBrowserBufferSize);
@@ -77,6 +80,7 @@ quint64 WebTransport::close(bool restartScanner)
     const quint64 requestId = ++connectionRequest;
     pendingCloseRequest = requestId;
     activityEnabled = false;
+    busFrameTimer.stop();
     isOpen = false;
     Q_UNUSED(restartScanner); // granted ports are only re-probed on an explicit scan
     if (supported) {
@@ -140,13 +144,20 @@ void WebTransport::handleData(int length)
 {
     if (!activityEnabled)
         return;
-    const QList<QByteArray> frames = ProtocolCodec::appendAndExtractFrames(
-        rxBuffer, QByteArray(reinterpret_cast<const char *>(g_staging), length));
+    bool lostFraming;
+    const auto frames = ProtocolCodec::appendAndExtractFrames(
+        rxBuffer, QByteArray(reinterpret_cast<const char *>(g_staging), length), &lostFraming);
+    if (rxBuffer.startsWith("BUS_"))
+        busFrameTimer.start(ProtocolCodec::busFrameTimeoutMs);
+    else
+        busFrameTimer.stop();
     for (const QByteArray &frame : frames) {
         if (!activityEnabled)
             break;
         emit newData(frame);
     }
+    if (lostFraming)
+        handleError();
 }
 
 void WebTransport::handleError()

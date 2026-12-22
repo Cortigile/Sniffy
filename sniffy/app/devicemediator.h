@@ -15,6 +15,7 @@
 #include "modules/template/templatemodule.h"
 #include "modules/resourcemanager.h"
 #include "modules/frequencyanalysis/frequencyanalysis.h"
+#include "modules/bus/busmodule.h"
 
 // Forward declaration to avoid including the header here
 class Authenticator;
@@ -46,6 +47,7 @@ public:
     QList<DeviceDescriptor> getDeviceList() const { return deviceList; }
     void setDeviceList(const QList<DeviceDescriptor> &list) { deviceList = list; }
     Device *getDevice() const { return device; }
+    BusModule *getBusModule() const { return busModule; }
 
 signals:
     void loadLayoutUponOpen(QString Devicename);
@@ -72,6 +74,7 @@ private:
     QList<QSharedPointer<AbstractModule>> modules;
     Device *device;  
     FrequencyAnalysisModule *frequencyAnalysis = nullptr;
+    BusModule *busModule = nullptr;
 
     ITransport *communication;
 

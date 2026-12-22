@@ -1,5 +1,7 @@
 #include <QtTest>
 #include <QLabel>
+#include <QPlainTextEdit>
+#include <QTabWidget>
 #include <QStackedWidget>
 #include <QTemporaryDir>
 #include <QUrlQuery>
@@ -9,7 +11,14 @@
 #include "auth/authenticator.h"
 #include "auth/logindialog.h"
 #include "auth_test_network.h"
+#include "bus_test_frames.h"
 #include "firmware/firmwaremanager.h"
+#include "modules/bus/buscontroller.h"
+#include "gui/widgetselection.h"
+#include "agentbridge/agentbridge.h"
+
+#include <QLocalSocket>
+#include <QtEndian>
 
 class HandshakeTransport final : public ITransport
 {
@@ -20,11 +29,12 @@ public:
             writes.append(data);
             if (data == "SYST:CFG?;") {
                 QTimer::singleShot(0, this, [this]() {
-                    QByteArray spec = "TestBoard:NACK:STM32:";
+                    QByteArray spec = "TestBoard:NACK:" + mcu + ":";
                     spec += QByteArray::fromHex("0a000000") + ':' + uid + ':';
                     spec += "2026-01-01:unused:1.0.0:FreeRTOS:" + protocol + ":unused:";
                     spec += QByteArray::fromHex("00001000") + ':';
                     spec += QByteArray::fromHex("000e1000") + ":PA2:PA3";
+                    if (busFeature) spec += ":FEAT:BUS2:";
                     if (demoFirmware) spec += ":FLAV:DEMO:";
                     emit newData("SYSTCFG_" + spec);
                 });
@@ -56,7 +66,9 @@ public:
     }
     void ack(bool demo) { emit newData(demo ? "TKN_ACK_DEMO" : "TKN_ACK_FULL"); }
     void error(const QByteArray &code) { emit newData("ERR_" + code); }
+    void receive(const QByteArray &frame) { emit newData(frame); }
 
+    QByteArray mcu = "STM32";
     QByteArray uid = QByteArray::fromHex("0102030405060708090a0b0c");
     QByteArray protocol = QByteArray::number(SNIFFY_PROTOCOL_VERSION);
     QList<QByteArray> writes;
@@ -64,6 +76,7 @@ public:
     quint64 closes = 0;
     bool opened = false;
     bool demoFirmware = false;
+    bool busFeature = false;
 };
 
 class DeviceMediatorTest : public QObject
@@ -134,6 +147,68 @@ class DeviceMediatorTest : public QObject
             if (arguments.at(0).toString().contains(text) && arguments.at(2).toInt() == type)
                 return true;
         return false;
+    }
+
+    QList<BusTestFrames::Request> busRequests(const QByteArray &command) const
+    {
+        QList<BusTestFrames::Request> found;
+        for (const QByteArray &write : transport->writes) {
+            const BusTestFrames::Request request = BusTestFrames::parseRequest(write);
+            if (request.valid && request.command == command)
+                found.append(request);
+        }
+        return found;
+    }
+
+    BusModule *connectBusBoard(const QByteArray &mcu, bool feature = true)
+    {
+        transport->mcu = mcu;
+        transport->busFeature = feature;
+        cache(Tier::Full);
+        open();
+        transport->ack(false);
+        network->replies.last()->complete(authTestGrant("FU"));
+        QCoreApplication::processEvents();
+        return mediator->getBusModule();
+    }
+
+    // Capability report plus "nothing left over" answers to the start-up STATs.
+    void reportBusCapabilities()
+    {
+        transport->receive("BUS_" + BusTestFrames::g474Capabilities());
+        for (const BusTestFrames::Request &stat : busRequests("STAT"))
+            transport->receive("BUS_" + BusTestFrames::status(stat.bus, stat.id));
+    }
+
+    // One length-prefixed JSON-RPC round trip; the bridge lives on this thread, so pump events.
+    static QJsonObject rpc(QLocalSocket &socket, const QString &method, const QJsonObject &params = {})
+    {
+        static int nextId = 1;
+        const QByteArray json = QJsonDocument(QJsonObject{{"jsonrpc", "2.0"}, {"id", nextId++},
+                                                          {"method", method}, {"params", params}})
+                                    .toJson(QJsonDocument::Compact);
+        QByteArray frame(4, '\0');
+        qToBigEndian(quint32(json.size()), reinterpret_cast<uchar *>(frame.data()));
+        socket.write(frame + json);
+        socket.flush();
+        QByteArray buffer;
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.elapsed() < 5000) {
+            QTest::qWait(2);
+            buffer += socket.readAll();
+            if (buffer.size() >= 4) {
+                const quint32 length = qFromBigEndian<quint32>(buffer.constData());
+                if (buffer.size() >= qsizetype(4 + length))
+                    return QJsonDocument::fromJson(buffer.mid(4, length)).object();
+            }
+        }
+        return {};
+    }
+
+    static QJsonObject rpcError(QLocalSocket &socket, const QString &method, const QJsonObject &params)
+    {
+        return rpc(socket, method, params).value("error").toObject();
     }
 
 private slots:
@@ -650,6 +725,156 @@ private slots:
         const QStringList unrouted = messages.filter("not passed to any module");
         QCOMPARE(unrouted.size(), 1);
         QVERIFY(unrouted.first().contains("ZZZZunknown"));
+    }
+
+    void busProbesOnlyBoardsWithABusPort_data()
+    {
+        QTest::addColumn<QByteArray>("mcu");
+        QTest::addColumn<bool>("feature");
+        QTest::addColumn<bool>("probes");
+        QTest::newRow("g474") << QByteArray("STM32G474RE") << true << true;
+        QTest::newRow("old-g474") << QByteArray("STM32G474RE") << false << false;
+        QTest::newRow("other-board") << QByteArray("STM32L476RG") << true << false;
+    }
+
+    void busProbesOnlyBoardsWithABusPort()
+    {
+        QFETCH(QByteArray, mcu);
+        QFETCH(bool, feature);
+        QFETCH(bool, probes);
+        BusModule *bus = connectBusBoard(mcu, feature);
+        QVERIFY(mediator->remainingModulesWired);
+        QCOMPARE(busRequests("CFG?").size(), probes ? 1 : 0);
+        QCOMPARE(bus->controller()->access(),
+                 probes ? BusController::Access::Probing : BusController::Access::Unsupported);
+        QVERIFY(!bus->isAvailable());
+    }
+
+    void busRepliesReachOnlyTheBusModule()
+    {
+        BusModule *bus = connectBusBoard("STM32G474RE");
+        transport->receive("BUS_" + BusTestFrames::g474Capabilities());
+        QCOMPARE(bus->controller()->access(), BusController::Access::Ready);
+        QVERIFY(bus->isAvailable());
+        QCOMPARE(busRequests("STAT").size(), 2);
+
+        // A Bus denial must not be mistaken for the generic inactive-license reply.
+        transport->receive("BUS_IACT");
+        QCOMPARE(bus->controller()->access(), BusController::Access::Denied);
+        QVERIFY(!bus->isAvailable());
+        QCOMPARE(transport->closes, quint64(0));
+        QVERIFY(transport->opened);
+    }
+
+    void busSessionClaimsPinsUntilClosed()
+    {
+        BusModule *bus = connectBusBoard("STM32G474RE");
+        reportBusCapabilities();
+        BusController *controller = bus->controller();
+        QCOMPARE(controller->configureI2cController(100000, 25).errorName, QStringLiteral("RESOURCE"));
+        QVERIFY(busRequests("INIT").isEmpty());
+
+        bus->widgetControlClicked(ModuleStatus::STOP);
+        QVERIFY(bus->isActive());
+        auto *widget = bus->getWidget();
+        auto *tabs = widget->findChild<QTabWidget *>();
+        auto *width = widget->findChild<WidgetSelection *>("busSpiWordBits");
+        auto *help = widget->findChild<QPlainTextEdit *>("busHelp");
+        QVERIFY(tabs && width && help);
+        tabs->setCurrentIndex(3);
+        QVERIFY(help->toPlainText().contains("CN10-30"));
+        QVERIFY(help->toPlainText().contains("BOOT0"));
+        tabs->setCurrentIndex(1);
+        QCOMPARE(width->getSelectedIndex(), 4);
+        width->setSelected(12, true);
+        const auto prefs = bus->getConfiguration();
+        width->setSelected(0, true);
+        bus->parseConfiguration(prefs);
+        QCOMPARE(width->getSelectedIndex(), 12);
+        tabs->setCurrentIndex(0);
+        QVERIFY(busRequests("INIT").isEmpty()); // opening the window drives nothing
+        const BusController::Submit submit = controller->configureI2cController(100000, 25);
+        QVERIFY2(submit.ok(), qPrintable(submit.error));
+        QCOMPARE(mediator->resourceManager.reserved().gpioB & 0x300u, 0x300u);
+
+        transport->receive("BUS_" + BusTestFrames::ackI2cController(busRequests("INIT").last().id));
+        QStringList pins;
+        for (const PinFunctionInfo &pin : bus->resourcePinFunctions())
+            pins.append(pin.pin);
+        pins.sort();
+        QCOMPARE(pins, (QStringList{"PB8", "PB9"}));
+        QCOMPARE(mediator->resourceManager.reserved().gpioB & 0x300u, 0x300u);
+
+        bus->closeModule();
+        QCOMPARE(busRequests("DEIN").size(), 1);
+        QCOMPARE(busRequests("DEIN").first().bus, BusWire::busI2c);
+        QCOMPARE(mediator->resourceManager.reserved().gpioB & 0x300u, 0u);
+        QVERIFY(bus->resourcePinFunctions().isEmpty());
+    }
+
+    void busBridgeTracksOperationsAndRejectsBadInput()
+    {
+        BusModule *bus = connectBusBoard("STM32G474RE");
+        reportBusCapabilities();
+        AgentBridge bridge(mediator);
+        const QString pipe = QStringLiteral("sniffy-agent-test-%1").arg(QCoreApplication::applicationPid());
+        QVERIFY(bridge.start(pipe));
+        QLocalSocket socket;
+        socket.connectToServer(pipe);
+        QVERIFY(socket.waitForConnected(2000));
+
+        const QJsonObject caps = rpc(socket, "bus_get_capabilities").value("result").toObject();
+        QCOMPARE(caps.value("access").toString(), QStringLiteral("ready"));
+        QVERIFY(!caps.value("module").toObject().value("open").toBool());
+
+        // Malformed input is rejected before the instrument opens or a frame is sent.
+        QJsonObject error = rpcError(socket, "bus_configure", {{"bus", "i2c"}, {"mode", "controller"}, {"speed_hz", 100000.5}});
+        QCOMPARE(error.value("code").toInt(), -32602);
+        QCOMPARE(error.value("data").toObject().value("name").toString(), QStringLiteral("INVALID_PARAM"));
+        error = rpcError(socket, "bus_configure", {{"bus", "i2c"}, {"mode", "controller"}, {"speed", 100000}});
+        QVERIFY2(error.value("message").toString().contains("speed"), qPrintable(error.value("message").toString()));
+        QCOMPARE(rpcError(socket, "bus_listen", {{"bus", "spi"}, {"word_bits", 17}}).value("code").toInt(), -32602);
+        QVERIFY(!bus->isActive());
+        QVERIFY(busRequests("INIT").isEmpty());
+
+        const QJsonObject configured = rpc(socket, "bus_configure", {{"bus", "i2c"}, {"mode", "controller"}})
+                                           .value("result").toObject();
+        QCOMPARE(configured.value("state").toString(), QStringLiteral("pending"));
+        QVERIFY(configured.value("opened_instrument").toBool());
+        QVERIFY(bus->isActive());
+        transport->receive("BUS_" + BusTestFrames::ackI2cController(busRequests("INIT").last().id));
+        const QJsonObject init = rpc(socket, "bus_get_operation", {{"operation_id", configured.value("operation_id")}});
+        QCOMPARE(init.value("result").toObject().value("state").toString(), QStringLiteral("succeeded"));
+
+        QCOMPARE(rpcError(socket, "bus_i2c_write", {{"addr", 0x50}, {"data_hex", "abc"}}).value("code").toInt(), -32602);
+        QCOMPARE(rpcError(socket, "bus_i2c_write", {{"addr", 0x50}, {"data_hex", "0x01"}}).value("code").toInt(), -32602);
+        error = rpcError(socket, "bus_i2c_periodic", {{"addr", 0x48}, {"length", 2}, {"period_ms", 100}});
+        QCOMPARE(error.value("data").toObject().value("name").toString(), QStringLiteral("UNATTENDED_NOT_ACKNOWLEDGED"));
+        QVERIFY(busRequests("WRIT").isEmpty());
+        QVERIFY(busRequests("RD_P").isEmpty());
+
+        // A device-side failure is a successful RPC that carries a failed operation.
+        const QJsonObject write = rpc(socket, "bus_i2c_write", {{"addr", 0x50}, {"data_hex", "aa 55"}})
+                                      .value("result").toObject();
+        QCOMPARE(write.value("state").toString(), QStringLiteral("pending"));
+        QCOMPARE(busRequests("WRIT").size(), 1);
+        transport->receive("BUS_" + BusTestFrames::failure(BusWire::busI2c, busRequests("WRIT").last().id, "WRIT",
+                                                           BusWire::ErrNackAddr));
+        const QJsonObject failed = rpc(socket, "bus_get_operation", {{"operation_id", write.value("operation_id")}});
+        QVERIFY(!failed.contains("error"));
+        const QJsonObject operation = failed.value("result").toObject();
+        QCOMPARE(operation.value("state").toString(), QStringLiteral("failed"));
+        QCOMPARE(operation.value("error").toObject().value("name").toString(), QStringLiteral("NACK_ADDR"));
+        const auto listen = rpc(socket, "bus_listen", {{"bus", "spi"}, {"word_bits", 12}}).value("result").toObject();
+        QCOMPARE(listen.value("state").toString(), QStringLiteral("pending"));
+        const auto spi = busRequests("INIT").last();
+        QCOMPARE(spi.args, QByteArray::fromHex("020000ffe80300000c"));
+        transport->receive("BUS_" + BusTestFrames::ackSpiListener(spi.id, 1000, 12));
+        QCOMPARE(bus->controller()->session(2).settings.wordBits, 12);
+
+        // Raw writes cannot bypass the session controller.
+        QCOMPARE(rpcError(socket, "write_command", {{"command", "BUS_:STAT"}}).value("code").toInt(), -32602);
+        bridge.stop();
     }
 
     void demoFlashUsesPublicEndpointWithoutUid()

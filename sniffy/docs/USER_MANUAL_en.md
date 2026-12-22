@@ -513,6 +513,7 @@ Mass Erase:
 | PWM generator | PWM generation via generator variant | PWM with supplementary parameters |
 | Pattern gen. | digital patterns and protocols | UART, SPI, I2C, coding |
 | Voltage source | DC voltage outputs | reference, bias, testing |
+| Bus | I2C and SPI controller or passive listener | scan, exchange data, log traffic (G474RE, EX) |
 
 ### Not every board offers the same modules and limits
 
@@ -1222,6 +1223,64 @@ Analysis uses a **targeted flat-top-windowed Fourier spectral sample at the actu
 The module validates the **actual sampling-rate readback**, not just the requested rate. In alias mode it can make **up to eight detuned retry attempts** to find a usable capture rate. If the readback still fails the sampling requirements, the measurement stops with an explicit error instead of accepting an invalid result. These retries do not guarantee that any particular physical frequency can be measured.
 
 There is no manual skew control. Phase is the measured CH2/CH1 relative phase; channel timing and analog frontend differences are not automatically calibrated. Legacy session skew values are ignored when loading the new control layout. These plots do not imply calibrated amplitude/phase accuracy, a specified usable analog bandwidth or hardware validation.
+
+## 16A. Bus: I2C and SPI (NUCLEO-G474RE, EX)
+
+The **Bus** window has two independent sessions. Select **Controller** to drive a bus,
+or **Listener** to observe an existing circuit. Opening the window, changing tabs and
+restoring settings do not start either session. Release the Logic Analyzer first if it
+owns the same pins. The **Help** tab shows the connections.
+
+### Wiring
+
+Use **3.3 V logic and common ground**. Arrows point in the direction of the signal.
+For I2C, use external pull-ups to 3.3 V on both lines. PB8 is also BOOT0: if the board
+samples it on reset, attach the SCL pull-up after boot. Never connect two driving controllers.
+
+```text
+I2C controller       target           I2C listener         existing bus
+PB8 D15  <---------> SCL              PB8 D15  <---------- SCL
+PB9 D14  <---------> SDA              PB9 D14  <---------- SDA
+GND      ----------- GND              GND      ----------- GND
+
+SPI controller       peripheral       SPI listener         existing bus
+PB13 CN10-30 ------> SCK              PB13 CN10-30 <------ SCK
+PB15 CN10-26 ------> MOSI             PB15 CN10-26 <------ MOSI
+PA10 D2      <------ MISO             PA10 D2      <------ MISO
+PB5  D4      ------> CS0              PB5  D4      <------ CS (optional)
+PA8  D7      ------> CS1              GND          ------- GND
+PD2  CN7-4   ------> CS2
+GND          ------- GND
+```
+
+### Running a session
+
+- **I2C controller:** select 100 or 400 kHz and **Initialize**. **Scan** probes addresses
+  and may affect devices. Use unshifted addresses 0x08–0x77. For raw access select
+  **None (raw)** and set the register to 0. Otherwise choose an 8- or 16-bit register.
+  Read or write 1–256 bytes. Only a register-only write can omit the data.
+  Up to four periodic reads can run, one per address. Stop them before scanning.
+- **SPI controller:** select mode 0–3, bit order, clock and only the active-low CS outputs
+  you need. Initialize, select one CS and send 1–256 bytes. The controller always uses
+  8-bit words. For example, `9F 00 00 00` clocks four bytes and returns all four.
+  One periodic exchange can run per CS.
+- **Listeners:** tap the circuit in parallel and press **Start listening**. I2C waits
+  for START. Inspect a row for ACK/NACK and repeated START; a final read NACK is normal.
+  SPI needs the matching mode, order and word width (4–16 bits, default 8). With CS0,
+  capture waits for a new assertion. Without CS, gaps group bursts but cannot prove
+  alignment or device identity. **Resync** starts a new group. Fast edges may go
+  undetected even if no overrun is shown.
+
+**Pause live** stops automatic fetching only. **Next** fetches one batch. Each board
+queue holds 16 records and drops the oldest on overflow. Check drops, missed deadlines
+and capture overruns separately. **Clear view** removes local rows. **Clear MCU buffer**
+discards unread records on the selected bus, or both buses under **All**.
+**Stop** preserves queued records. Drain them before **Release**, which discards unread
+data and frees the pins. Release before changing mode.
+
+> Periodic transmissions can continue if the app or browser disappears while the board
+> remains powered. Check TX bytes, CS and period before starting. Use **Stop both** and
+> confirm the sessions have stopped before disconnecting.
 
 ## 17. Module and pin conflicts
 

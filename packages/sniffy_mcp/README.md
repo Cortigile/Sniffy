@@ -174,6 +174,15 @@ python -m sniffy_mcp call voltmeter_set_datalog_file Voltmeter ".\\logs\\voltmet
 python -m sniffy_mcp call voltmeter_start_datalog Voltmeter
 python -m sniffy_mcp call voltmeter_stop_datalog Voltmeter
 
+# ── Bus (I2C / SPI) ──────────────────────────────────────────
+python -m sniffy_mcp call bus_get_capabilities
+python -m sniffy_mcp call bus_configure i2c controller speed_hz=400000 wait=true
+python -m sniffy_mcp call bus_i2c_scan wait=true
+python -m sniffy_mcp call bus_i2c_read 72 2 reg_size=1 reg=0 wait=true      # addr 0x48 = 72
+python -m sniffy_mcp call bus_i2c_write 80 data=0012 wait=true              # payloads: use data=/tx=
+python -m sniffy_mcp call bus_get_records after_cursor=0 limit=100
+python -m sniffy_mcp call bus_release i2c wait=true
+
 # ── Convenience Helpers ───────────────────────────────────────
 python -m sniffy_mcp call wait_for_connection                        # blocks until app reachable
 python -m sniffy_mcp call wait_for_device                            # blocks until device ready
@@ -195,6 +204,8 @@ python -m sniffy_mcp call wait_for_scope_data                        # blocks un
 The CLI uses **SniffyClient method names** (e.g. `module_start`), not MCP
 tool names (e.g. `sniffy_module_start`).  Arguments are auto-coerced to
 bool/int/float where possible. Optional parameters can use `key=value`.
+Integers are decimal. Bus hex payloads passed as `data=` / `tx=` stay text,
+so `data=0012` is the two bytes `00 12`, not the number 12.
 
 ### Arbitrary / PWM generator sweeps
 
@@ -251,6 +262,72 @@ with SniffyClient() as s:
     s.module_stop("Voltmeter")
 ```
 
+### Bus instrument (I2C / SPI)
+
+Requires a connected G474RE with Bus schema 2 and an EX license. Use 3.3 V logic
+and a common ground. Run this example only if the I2C lines have external pull-ups
+and it is safe to read register 0 at 0x48. The SPI example observes an existing
+mode 0, MSB-first bus with CS0. Leave live fetching enabled.
+
+```python
+import time
+from sniffy_mcp import SniffyClient
+
+def checked(op):
+    if op["state"] != "succeeded":
+        raise RuntimeError(op)
+    return op["result"]
+
+with SniffyClient() as s:
+    caps = s.bus_get_capabilities()
+    if caps["access"] != "ready":
+        raise RuntimeError(caps)
+    status = s.bus_get_status()
+    if not status["live"] or any(status[b]["mode"] != "off" for b in ("i2c", "spi")):
+        raise RuntimeError("Enable live fetching and release both sessions first")
+    try:
+        checked(s.bus_configure("i2c", "controller", speed_hz=100000, wait=True))
+        op = s.bus_i2c_read(0x48, 2, reg_size=1, reg=0, wait=True)
+        print(op["error"] if op["state"] == "failed" else checked(op)["data_hex"])
+    finally:
+        checked(s.bus_release("i2c", wait=True))
+
+    history = s.bus_get_status()["history"]
+    cursor = history["latest_cursor"]
+    try:
+        checked(s.bus_listen("spi", cs_input=0, word_bits=12, wait=True))
+        for _ in range(5):
+            time.sleep(0.25)
+            page = s.bus_get_records(bus="spi", after_cursor=cursor, host_epoch=history["host_epoch"])
+            if page["stale"] or page["evicted"]:
+                raise RuntimeError("Connection changed or history was lost")
+            print(page["rows"], page["device_counters"])
+            cursor = page["next_cursor"]
+    finally:
+        checked(s.bus_release("spi", wait=True))
+```
+
+Each reader keeps its own cursor. Reading history does not pull from the board
+or consume GUI rows. `device_counters` is the latest known MCU snapshot, not a
+page total. Active session status refreshes about once per second even when
+live fetching is paused. The example releases after sampling; to keep the tail,
+stop acquisition and drain the board queue before releasing.
+
+Use unshifted I2C addresses 0x08–0x77 and reads of 1–256 bytes. SPI controller
+transfers use 1–256 bytes and one enabled CS (0–2). A listener takes `cs_input=0`
+or `None` for heuristic gap grouping, and `word_bits=4..16` (default 8).
+`mosi_hex` and `miso_hex` use two big-endian bytes per word above 8 bits.
+
+Every board command returns an operation `{operation_id, state, ...}`.
+`wait=True` polls `bus_get_operation` and raises `TimeoutError` if the board
+has not answered within `timeout` seconds. Bridge errors (bad parameters,
+busy, pins held elsewhere) raise `SniffyRpcError`; `exc.name` carries the
+stable error name such as `BUSY` or `RESOURCE`. Payloads accept `bytes` or
+hex text with optional whitespace; `0x` prefixes and odd digit counts are
+rejected. Periodic tasks keep running on the board after the client or the
+app goes away, so the periodic methods require `acknowledge_unattended=True`.
+See `sniffy/agentbridge/README.md` for the full method and error tables.
+
 ## Usage — MCP Server
 
 ```bash
@@ -273,3 +350,16 @@ These tests cover client requests, CLI argument
 handling, MCP registration/dispatch, state passthrough, and bridge-error
 propagation without hardware. MCP tests require the optional `mcp` dependency;
 they isolate the stdio entry point and do not test server startup.
+
+## Bus tests
+
+```powershell
+python -m unittest discover -s tests -p test_bus.py -v
+```
+
+Standard library only (no board, no app, no `mcp` install: the server wiring
+tests load `mcp_server` against a minimal stub of the `mcp` package). They
+cover hex validation, typed `SniffyRpcError` names, operation waiting and
+timeouts, the unattended-task acknowledgement, strict MCP argument checking,
+bounded `wait_ms`, CLI payload handling, tool registration/dispatch and the
+"update the desktop app" message for apps without the Bus API.

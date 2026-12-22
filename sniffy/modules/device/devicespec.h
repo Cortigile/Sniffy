@@ -39,6 +39,7 @@ public:
     QString DM_pin;
     // Unlicensed demo firmware (Scope + Signal generator): no token, no enrollment, no re-login reconnect.
     bool isDemoFirmware = false;
+    bool hasBusProtocol = false;
 };
 
 #endif // DEVICESPEC_H

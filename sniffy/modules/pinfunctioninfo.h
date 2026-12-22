@@ -11,7 +11,7 @@
 // `moduleName` must match the icon filename convention: icon_<moduleName>.png
 //   Known values: "scope", "counter", "signal_generator", "pwm_gen",
 //                 "pattern_generator", "syncpwm", "voltmeter",
-//                 "voltage_source"
+//                 "voltage_source", "bus"
 struct PinFunctionInfo {
     QString pin;
     QString label;

@@ -20,6 +20,7 @@ Usage::
 from __future__ import annotations
 
 import json
+import re
 import struct
 import socket
 import sys
@@ -28,6 +29,57 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_MIN_BRIDGE_API_VERSION = 1
+
+
+class SniffyRpcError(RuntimeError):
+    """Error returned by the AgentBridge.
+
+    ``str(error)`` keeps the historical ``"RPC error <code>: <message>"`` text.
+    ``name`` is the typed reason the bridge attached in ``error.data.name``
+    (for example ``INVALID_PARAM``, ``BUSY`` or ``RESOURCE``), or ``None``.
+    """
+
+    def __init__(self, code: Any, message: Any, data: Any = None):
+        self.code = code
+        self.message = message
+        self.data = data
+        self.name = data.get("name") if isinstance(data, dict) else None
+        super().__init__(f"RPC error {code}: {message}")
+
+
+_HEX_DIGITS = re.compile(r"[0-9A-Fa-f]*")
+
+
+def bus_hex(value: Any, field: str = "data") -> str:
+    """Return ``value`` as an even-length hex string, or raise ``ValueError``.
+
+    Accepts ``bytes``/``bytearray`` or a hex string; whitespace between bytes is
+    ignored. A ``0x`` prefix, odd digit counts and other characters are rejected
+    instead of being guessed, so the bytes sent are exactly the bytes intended.
+    """
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).hex()
+    if not isinstance(value, str):
+        raise ValueError(f"{field} must be a hex string or bytes")
+    digits = "".join(value.split())
+    if not _HEX_DIGITS.fullmatch(digits):
+        raise ValueError(f"{field} may contain only hex digits 0-9, a-f (no 0x prefix)")
+    if len(digits) % 2:
+        raise ValueError(f"{field} must have an even number of hex digits")
+    return digits.lower()
+
+
+def _present(**values: Any) -> dict:
+    """Keyword arguments that were actually given (``None`` means "use the bridge default")."""
+    return {key: value for key, value in values.items() if value is not None}
+
+
+def _require_unattended(acknowledged: bool) -> None:
+    if acknowledged is not True:
+        raise ValueError(
+            "Periodic Bus tasks keep running on the board after this client disconnects; "
+            "pass acknowledge_unattended=True and stop them with bus_stop"
+        )
 
 
 def _parse_bridge_api_version(value: object) -> int | None:
@@ -197,7 +249,7 @@ class SniffyClient:
         resp = json.loads(raw)
         if "error" in resp:
             err = resp["error"]
-            raise RuntimeError(f"RPC error {err.get('code')}: {err.get('message')}")
+            raise SniffyRpcError(err.get("code"), err.get("message"), err.get("data"))
         return resp.get("result", {})
 
     # ── high-level API ─────────────────────────────────────
@@ -600,6 +652,180 @@ class SniffyClient:
     def voltmeter_stop_datalog(self, module: str) -> dict:
         """Stop data logging."""
         return self._call("voltmeter_stop_datalog", {"module": module})
+
+    # Bus instrument (I2C / SPI controller and passive listener)
+    #
+    # Commands that talk to the board return an *operation* dict whose
+    # ``state`` is ``pending``, ``succeeded`` or ``failed``.  Pass ``wait=True``
+    # to poll it here (the bridge never blocks) until it finishes or
+    # ``timeout`` seconds elapse.  Bus names are ``"i2c"`` and ``"spi"``.
+
+    def bus_get_capabilities(self) -> dict:
+        """Board-reported Bus limits, pins, SPI clock list and allowed mode pairs."""
+        return self._call("bus_get_capabilities")
+
+    def bus_get_status(self) -> dict:
+        """Access state, per-bus sessions, tasks, FIFO counters and history cursors."""
+        return self._call("bus_get_status")
+
+    def bus_configure(
+        self,
+        bus: str,
+        mode: str,
+        *,
+        speed_hz: int | None = None,
+        timeout_ms: int | None = None,
+        spi_mode: int | None = None,
+        bit_order: str | None = None,
+        sck_hz: int | None = None,
+        cs_mask: int | None = None,
+        cs_input: int | None = None,
+        gap_us: int | None = None,
+        word_bits: int | None = None,
+        wait: bool = False,
+        timeout: float = 5.0,
+    ) -> dict:
+        """Start a controller or listener session on ``bus`` (opens the Bus instrument).
+
+        I2C controller: ``speed_hz`` (default 100000), ``timeout_ms``.
+        SPI controller: ``sck_hz`` (required, one of the advertised rates),
+        ``spi_mode`` 0-3, ``bit_order`` "msb"/"lsb", ``cs_mask`` (bit n = CSn).
+        SPI listener: ``spi_mode``, ``bit_order``, ``cs_input`` (``None`` = no
+        chip select, frames split by ``gap_us`` of SCK silence), ``word_bits`` (4-16, default 8).
+        """
+        params = {"bus": bus, "mode": mode}
+        params.update(_present(
+            speed_hz=speed_hz, timeout_ms=timeout_ms, spi_mode=spi_mode, bit_order=bit_order,
+            sck_hz=sck_hz, cs_mask=cs_mask, cs_input=cs_input, gap_us=gap_us, word_bits=word_bits,
+        ))
+        return self._bus_operation("bus_configure", params, wait, timeout)
+
+    def bus_listen(self, bus: str, *, wait: bool = False, timeout: float = 5.0, **options: Any) -> dict:
+        """Start a passive listener on ``bus``; same options as ``bus_configure``."""
+        params = {"bus": bus}
+        params.update(_present(**options))
+        return self._bus_operation("bus_listen", params, wait, timeout)
+
+    def bus_stop(self, bus: str, key: int | None = None, *, wait: bool = False, timeout: float = 5.0) -> dict:
+        """Stop periodic tasks on ``bus`` (all, or one I2C address / SPI CS), or stop capture."""
+        params = {"bus": bus}
+        params.update(_present(key=key))
+        return self._bus_operation("bus_stop", params, wait, timeout)
+
+    def bus_release(self, bus: str, *, wait: bool = False, timeout: float = 5.0) -> dict:
+        """End the session on ``bus`` and free its pins."""
+        return self._bus_operation("bus_release", {"bus": bus}, wait, timeout)
+
+    def bus_i2c_scan(self, *, wait: bool = False, timeout: float = 5.0) -> dict:
+        """Probe every 7-bit I2C address; the result lists the ones that ACKed."""
+        return self._bus_operation("bus_i2c_scan", {}, wait, timeout)
+
+    def bus_i2c_read(
+        self, addr: int, length: int, *, reg_size: int = 0, reg: int = 0,
+        wait: bool = False, timeout: float = 5.0,
+    ) -> dict:
+        """Read ``length`` bytes from ``addr`` (optionally after writing a 1- or 2-byte register)."""
+        params = {"addr": addr, "length": length, "reg_size": reg_size, "reg": reg}
+        return self._bus_operation("bus_i2c_read", params, wait, timeout)
+
+    def bus_i2c_write(
+        self, addr: int, data: str | bytes, *, reg_size: int = 0, reg: int = 0,
+        wait: bool = False, timeout: float = 5.0,
+    ) -> dict:
+        """Write ``data`` (hex string or bytes) to ``addr``, optionally after a register."""
+        params = {"addr": addr, "reg_size": reg_size, "reg": reg, "data_hex": bus_hex(data, "data")}
+        return self._bus_operation("bus_i2c_write", params, wait, timeout)
+
+    def bus_i2c_periodic(
+        self, addr: int, length: int, period_ms: int, *, acknowledge_unattended: bool,
+        reg_size: int = 0, reg: int = 0, wait: bool = False, timeout: float = 5.0,
+    ) -> dict:
+        """Schedule a repeating read on the board.
+
+        The task keeps running after this client disconnects, so
+        ``acknowledge_unattended=True`` is required; stop it with ``bus_stop``.
+        """
+        _require_unattended(acknowledge_unattended)
+        params = {"addr": addr, "length": length, "period_ms": period_ms, "reg_size": reg_size,
+                  "reg": reg, "acknowledge_unattended": True}
+        return self._bus_operation("bus_i2c_periodic", params, wait, timeout)
+
+    def bus_spi_transfer(self, cs: int, tx: str | bytes, *, wait: bool = False, timeout: float = 5.0) -> dict:
+        """Full-duplex SPI transfer on chip select ``cs``; the result holds the received bytes."""
+        params = {"cs": cs, "tx_hex": bus_hex(tx, "tx")}
+        return self._bus_operation("bus_spi_transfer", params, wait, timeout)
+
+    def bus_spi_periodic(
+        self, cs: int, period_ms: int, tx: str | bytes, *, acknowledge_unattended: bool,
+        wait: bool = False, timeout: float = 5.0,
+    ) -> dict:
+        """Schedule a repeating SPI transfer on the board (keeps running without a client)."""
+        _require_unattended(acknowledge_unattended)
+        params = {"cs": cs, "period_ms": period_ms, "tx_hex": bus_hex(tx, "tx"),
+                  "acknowledge_unattended": True}
+        return self._bus_operation("bus_spi_periodic", params, wait, timeout)
+
+    def bus_spi_resync(self, *, wait: bool = False, timeout: float = 5.0) -> dict:
+        """Re-align a no-chip-select SPI listener to the next idle gap."""
+        return self._bus_operation("bus_spi_resync", {}, wait, timeout)
+
+    def bus_set_live(self, live: bool) -> dict:
+        """Turn the shared automatic record pull on or off (same switch as the window)."""
+        return self._call("bus_set_live", {"live": live})
+
+    def bus_next(self, bus: str | None = None) -> dict:
+        """Ask for one more record batch through the shared limiter (manual Next)."""
+        return self._call("bus_next", _present(bus=bus))
+
+    def bus_get_records(
+        self, after_cursor: int = 0, limit: int = 100, bus: str | None = None,
+        host_epoch: int | None = None,
+    ) -> dict:
+        """Page through the shared host history; rows have cursors greater than ``after_cursor``.
+
+        Pass the returned ``next_cursor`` back to continue.  ``evicted``/``stale``
+        tell you when rows were dropped or the history restarted.
+        """
+        params = {"after_cursor": after_cursor, "limit": limit}
+        params.update(_present(bus=bus, host_epoch=host_epoch))
+        return self._call("bus_get_records", params)
+
+    def bus_clear(self, target: str, bus: str | None = None, *, wait: bool = False, timeout: float = 5.0) -> dict:
+        """``target="view"`` empties the shared history; ``"device"`` discards board-queued records of ``bus``."""
+        params = {"target": target}
+        params.update(_present(bus=bus))
+        if target == "device":
+            return self._bus_operation("bus_clear", params, wait, timeout)
+        return self._call("bus_clear", params)
+
+    def bus_get_operation(self, operation_id: int) -> dict:
+        """Current state of a tracked Bus operation."""
+        return self._call("bus_get_operation", {"operation_id": operation_id})
+
+    def bus_wait_operation(self, operation_id: int, timeout: float = 5.0, poll: float = 0.05) -> dict:
+        """Poll ``bus_get_operation`` until it is no longer pending.
+
+        Returns the final operation (check ``state``); raises ``TimeoutError``
+        if it is still pending after ``timeout`` seconds.
+        """
+        deadline = time.monotonic() + timeout
+        while True:
+            op = self.bus_get_operation(operation_id)
+            if op.get("state") != "pending":
+                return op
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Bus operation {operation_id} still pending after {timeout:g} s")
+            time.sleep(poll)
+
+    def _bus_operation(self, method: str, params: dict, wait: bool, timeout: float) -> dict:
+        op = self._call(method, params)
+        if wait and op.get("state") == "pending" and "operation_id" in op:
+            final = self.bus_wait_operation(op["operation_id"], timeout)
+            for key in ("opened_instrument", "continues_without_client"):
+                if key in op:
+                    final[key] = op[key]
+            return final
+        return op
 
     # ── convenience helpers ────────────────────────────────
 

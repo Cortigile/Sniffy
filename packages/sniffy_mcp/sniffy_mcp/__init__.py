@@ -38,6 +38,6 @@ def _read_repo_version() -> str | None:
 
 __version__ = _read_repo_version() or "0.1.0"
 
-from .client import SniffyClient
+from .client import SniffyClient, SniffyRpcError
 
-__all__ = ["SniffyClient"]
+__all__ = ["SniffyClient", "SniffyRpcError"]

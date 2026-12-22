@@ -27,7 +27,8 @@ except ImportError:
     )
     raise
 
-from .client import DEFAULT_MIN_BRIDGE_API_VERSION, SniffyClient
+from .bus_tools import BUS_HANDLERS, BUS_TOOLS, require_bus_api
+from .client import DEFAULT_MIN_BRIDGE_API_VERSION, SniffyClient, SniffyRpcError
 
 MIN_BRIDGE_API_VERSION = DEFAULT_MIN_BRIDGE_API_VERSION
 
@@ -1030,7 +1031,7 @@ async def list_tools() -> list[Tool]:
                 "required": ["module"],
             },
         ),
-    ]
+    ] + [Tool(**spec) for spec in BUS_TOOLS]
 
 
 @app.call_tool()
@@ -1240,6 +1241,13 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
         ),
     }
 
+    def bus_call(handler):
+        require_bus_api(_require_compatible_bridge(c))
+        return handler(c, arguments)
+
+    for tool_name, bus_handler in BUS_HANDLERS.items():
+        dispatch[tool_name] = lambda bus_handler=bus_handler: bus_call(bus_handler)
+
     handler = dispatch.get(name)
     if handler is None:
         return [TextContent(type="text", text=f"Unknown tool: {name}")]
@@ -1247,7 +1255,10 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
     try:
         result = handler()
     except Exception as exc:
-        return [TextContent(type="text", text=f"Error: {exc}")]
+        text = f"Error: {exc}"
+        if isinstance(exc, SniffyRpcError) and exc.name:
+            text += f" [{exc.name}]"
+        return [TextContent(type="text", text=text)]
 
     return [TextContent(type="text", text=json.dumps(result, indent=2))]
 

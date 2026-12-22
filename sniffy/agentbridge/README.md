@@ -243,6 +243,82 @@ Multimode); `logical_readings` is additive, so existing physical-channel
 | `voltmeter_start_datalog` | `{module}` | Start data logging |
 | `voltmeter_stop_datalog` | `{module}` | Stop data logging |
 
+#### Bus (I2C / SPI)
+
+Implemented in `agentbridge_bus.cpp`; native builds only. Every method drives the
+same `BusController` as the Bus window, so GUI and agent see one session, one
+history and one operation list. Firmware wire format: `LEO_cube/Plans/Bus protocol contract.md`.
+The app probes licensed G474RE firmware advertising `FEAT:BUS2:` after authentication.
+Check `access: ready` and the effective limits first. `bus_get_status` is a snapshot:
+active sessions refresh with `STAT` approximately once a second, even while pulls are paused.
+
+| Method | Params | Description |
+|--------|--------|-------------|
+| `bus_get_capabilities` | — | Board limits, pins, SPI clock list, allowed I2C/SPI mode pairs, plus `module {available, open}` |
+| `bus_get_status` | — | `access` (`probing`/`ready`/`denied`/`unsupported`), `live`, `pull_outstanding`, `history` counters/cursors, per-bus `i2c`/`spi` session, tasks and device FIFO |
+| `bus_configure` | `{bus, mode, ...}` | `mode` `controller` or `listener`. I2C controller: `speed_hz` 100000/400000, `timeout_ms` 1–1000. SPI: `spi_mode` 0–3, `bit_order` `msb`/`lsb`; controller needs `sck_hz` from the capability list, `cs_mask` 1–7 (default 1); listener takes `cs_input` 0 or `null` (no CS), `gap_us` 10–1000000 and `word_bits` 4–16 (default 8) |
+| `bus_listen` | `{bus, ...}` | Same as `bus_configure` with `mode` fixed to `listener` |
+| `bus_stop` | `{bus, key?}` | Stop all periodic tasks / capture on `bus`, or one task (`key` = I2C address or SPI CS) |
+| `bus_release` | `{bus}` | End the session and free its pins |
+| `bus_i2c_scan` | — | Probe 0x08–0x77; result `addresses`, `addresses_hex` |
+| `bus_i2c_read` | `{addr, length, reg_size?, reg?}` | Unshifted `addr` 0x08–0x77, `length` 1–256, `reg_size` 0–2; result `data_hex` |
+| `bus_i2c_write` | `{addr, data_hex, reg_size?, reg?}` | Register or raw write, up to 256 bytes; zero bytes only with a register |
+| `bus_i2c_periodic` | `{addr, length, period_ms, acknowledge_unattended, reg_size?, reg?}` | Board-scheduled read task |
+| `bus_spi_transfer` | `{cs, tx_hex}` | Enabled CS 0–2, full duplex, 1–256 bytes; result `tx_hex`, `rx_hex` |
+| `bus_spi_periodic` | `{cs, period_ms, tx_hex, acknowledge_unattended}` | Board-scheduled transfer task |
+| `bus_spi_resync` | — | Begin a new no-CS grouping; alignment remains uncertain |
+| `bus_set_live` | `{live}` | The shared automatic record pull (same switch as the window) |
+| `bus_next` | `{bus?}` | One manual pull through the shared limiter |
+| `bus_get_records` | `{after_cursor?, limit?, bus?, host_epoch?}` | Cursor page of the shared history (`limit` 1–1000, default 100) |
+| `bus_clear` | `{target, bus?}` | `view`: clear host history (no `bus`); `device`: discard records queued on the board for `bus` |
+| `bus_get_operation` | `{operation_id}` | Current state of a tracked operation (last 256 are kept) |
+
+**Operations.** Everything that talks to the board returns immediately with an
+operation: `{operation_id, bus, command, state, request, ...}` where `state` is
+`pending`, `succeeded` (adds `result`) or `failed` (adds `error {name, message,
+code?, detail?}`, with the firmware `0x….` code). Poll `bus_get_operation`. A
+failed board command is a normal result, not a JSON-RPC error. `bus_configure`
+and `bus_listen` open the Bus instrument if needed and report `opened_instrument`.
+
+**Records.** `bus_get_records` returns `{rows, next_cursor, oldest_cursor,
+latest_cursor, more, evicted, evicted_rows, cleared_rows, host_epoch, stale, device_counters}`.
+`device_counters` contains the latest known per-bus MCU counters, not counts for this page.
+Pass `next_cursor` back as `after_cursor`. Cursors only grow. `evicted: true`
+means rows you had not read yet are gone (aged out of the bounded history or
+removed by `bus_clear view`). `stale: true` (only when you pass `host_epoch`)
+means the link was reset since that epoch, so MCU sequence numbers and
+timestamps restarted. Rows are `type` `record` (decoded capture with
+`kind`, `seq`, `t_us`, `status`, `flags` and kind-specific hex fields), `manual`
+(a GUI/agent command and its answer) or `note`. Timestamps are decimal strings
+because the 64-bit microsecond counter can exceed 2^53.
+SPI listener rows include `word_bits`, `mosi_hex`, `miso_hex` (one byte per word up to
+8 bits, two big-endian bytes above 8), `partial_bits`, `partial_mosi` and `partial_miso`.
+
+**Strict parameters.** Unknown keys, booleans or fractions where integers are
+expected, out-of-range values and malformed hex (`data_hex`/`tx_hex` must be an
+even number of hex digits, whitespace allowed, no `0x`) are rejected before
+anything is sent.
+
+**Unattended tasks.** Periodic tasks run on the board's scheduler and keep
+running if the client or the app disconnects. `bus_i2c_periodic` and
+`bus_spi_periodic` therefore require `acknowledge_unattended: true` and add
+`continues_without_client: true` to the result. Stop them with `bus_stop`.
+
+**Errors** carry `data.name`:
+
+| Code | `data.name` | When |
+|------|-------------|------|
+| -32602 | `INVALID_PARAM`, `UNATTENDED_NOT_ACKNOWLEDGED`, `UNKNOWN_OPERATION` | Bad or missing parameters |
+| -32002 | `NOT_CONNECTED` | No device connected |
+| -32001 | `NOT_READY`, `UNSUPPORTED` | Bus module absent, access still probing, or a request the board cannot do |
+| -32004 | `RESOURCE` | Pins held by another open instrument |
+| -32005 | `STATE`, `BUSY`, `TASK_LIMIT`, `NO_TASK`, `PERIOD` | Wrong session state or a host-side limit |
+
+`write_command` and `write_command_int` refuse the binary `BUS_` prefix; use
+the methods above. In `get_system_config` the Bus module entry adds
+`capabilities` (same as `bus_get_capabilities`) and a `session_pins` note: Bus
+claims pins per configured session, not when the instrument opens.
+
 ## Adding New Modules
 
 The bridge auto-discovers modules from `DeviceMediator::getModulesList()`.

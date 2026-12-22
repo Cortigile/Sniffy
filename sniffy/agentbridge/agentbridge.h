@@ -53,10 +53,12 @@ private:
     using Handler = std::function<QJsonObject(const QJsonObject &params)>;
     QHash<QString, Handler> m_handlers;
     void registerHandlers();
+    void registerBusHandlers(); // agentbridge_bus.cpp
 
     QJsonObject dispatch(const QByteArray &raw);
     static QJsonObject makeResult(const QJsonValue &id, const QJsonValue &result);
-    static QJsonObject makeError(const QJsonValue &id, int code, const QString &msg);
+    static QJsonObject makeError(const QJsonValue &id, int code, const QString &msg,
+                                 const QJsonValue &data = QJsonValue::Undefined);
     QJsonObject bridgeMetadata() const;
 
     void sendResponse(QLocalSocket *sock, const QJsonObject &response);

@@ -82,6 +82,8 @@ public:
     int getResources();
     AbstractSpecification* getSpecification() const { return moduleSpecification; }
     const QList<PinFunctionInfo> &getPinFunctions() const { return m_reportedPinFunctions; }
+    // Pins that count as claimed for resource conflicts; modules owning pins dynamically narrow this.
+    virtual QList<PinFunctionInfo> resourcePinFunctions() const { return m_reportedPinFunctions; }
 
     // GPIO mask getters (delegated to specification)
     quint32 getGpioMaskA() const { return moduleSpecification ? moduleSpecification->getGpioMaskA() : 0u; }

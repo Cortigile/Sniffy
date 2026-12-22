@@ -134,6 +134,18 @@ QList<QSharedPointer<AbstractModule>> DeviceMediator::createModulesList()
         }
         return QString{};
     });
+    busModule = new BusModule(this);
+    tmpModules.append(QSharedPointer<AbstractModule>(busModule));
+    busModule->setResourceCheck([this](const ResourceSet &candidate) {
+        for (const auto &other : modules) {
+            if (other.data() != busModule && other->isActive()
+                && ResourceSet::collide(candidate, ResourceSet::fromModule(other))) {
+                return tr("Bus pins or peripherals conflict with %1. Stop that module or choose a different setup.")
+                    .arg(other->getModuleName());
+            }
+        }
+        return QString{};
+    });
     //   tmpModules.append(QSharedPointer<AbstractModule> (new TemplateModule(this)));
 
     for (const QSharedPointer<AbstractModule> &mod : tmpModules)
@@ -398,6 +410,7 @@ quint64 DeviceMediator::disconnectDevice(bool restartScanner)
         emit saveLayoutUponExit();
         disableModules();
         const quint64 requestId = communication->close(restartScanner);
+        busModule->transportClosed();
         isConnected = false;
         return requestId;
     }
@@ -483,6 +496,12 @@ void DeviceMediator::parseData(QByteArray data)
     bool isDataPassed = false;
     QByteArray dataHeader = data.left(4);
     QByteArray dataToPass = data.right(data.length() - 4);
+
+    // Bus frames are binary and carry their own correlation; the module decides what is stale.
+    if (dataHeader == busModule->getCommandPrefix()) {
+        busModule->parseData(dataToPass);
+        return;
+    }
 
     if (dataHeader == Commands::SCOPE
         && (dataToPass.left(4) == "INP_"
@@ -648,6 +667,13 @@ void DeviceMediator::wireRemainingModules()
     if (const auto *spec = device->getDeviceSpec())
         frequencyAnalysis->setTransferRate(!spec->useUsb && spec->uartSpeed > 0
                                               ? spec->uartSpeed / 10.0 : 0);
+    const auto *spec = device->getDeviceSpec();
+    const QString mcu = spec ? spec->MCU : QString();
+    busModule->setProbeAllowed(spec && spec->hasBusProtocol && !spec->isDemoFirmware
+                                   && spec->IsProtocolCompatible && !spec->FW_Version.isEmpty()
+                                   && mcu.compare(QStringLiteral("STM32G474RE"), Qt::CaseInsensitive) == 0,
+                               tr("Bus requires compatible licensed G474RE firmware (connected: %1).")
+                                   .arg(mcu.isEmpty() ? tr("this board") : mcu));
     for (int index = 1; index < modules.size(); ++index)
     {
         modules.at(index)->setComms(communication);

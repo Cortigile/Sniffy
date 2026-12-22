@@ -3,7 +3,8 @@
 You are controlling a **Sniffy** hardware test instrument — a PC application
 connected to an STM32 Nucleo MCU via USB-serial.  The MCU provides:
 oscilloscope, arbitrary generator, PWM generator, pattern generator,
-counter, voltage source, and voltmeter modules.
+counter, voltage source, and voltmeter modules, and (G474RE firmware) a
+Bus instrument for I2C / SPI.
 
 You interact with the hardware through the **AgentBridge** — an IPC server
 running inside the Sniffy desktop app.  Every action you take is mirrored
@@ -262,6 +263,7 @@ connecting to discover the full hardware configuration.  This returns:
 | PWM generator | `PWM generator` |
 | Pattern generator | `Pattern generator` |
 | Voltage source | `Voltage source` |
+| Bus (I2C / SPI) | `Bus` |
 
 ---
 
@@ -586,6 +588,65 @@ I2C → `clock_freq`/`comm_type`/`addr_mode`/`address`.
 **Voltage Source state readback** (`sniffy_get_module_state`):  
 `voltage_ch1`, `voltage_ch2`, … (current dial value per visible channel).
 
+### Bus (I2C / SPI)
+
+Two independent sessions, `i2c` and `spi`, each either a **controller**
+(Sniffy drives the bus) or a **listener** (passive sniffer). Allowed
+combinations (`allowed_pairs`), pins and SPI clock rates (`spi.sck_hz`) come
+from `sniffy_bus_get_capabilities`; read them first. The module name is `Bus`, but
+the `sniffy_bus_*` tools open it themselves. Do **not** use
+`write_command` for the binary `BUS_` protocol; it is refused.
+
+| Tool | Parameters | Notes |
+|------|-----------|-------|
+| `sniffy_bus_get_capabilities` | — | Limits, pins, `spi.sck_hz` list, mode pairs |
+| `sniffy_bus_get_status` | — | `access`, sessions, tasks, device FIFO, history cursors |
+| `sniffy_bus_configure` | `bus`, `mode` (`controller`/`listener`), options | I2C: `speed_hz`, `timeout_ms`. SPI: `spi_mode` 0-3, `bit_order`; controller `sck_hz` (required, from the list), `cs_mask` 1-7; listener `cs_input` (0 or null on G474RE), `gap_us`, `word_bits` 4-16 (default 8) |
+| `sniffy_bus_listen` | `bus`, options | Same as configure with `mode=listener` |
+| `sniffy_bus_i2c_scan` | — | Result `addresses_hex` |
+| `sniffy_bus_i2c_read` | `addr`, `length`, `reg_size`?, `reg`? | Unshifted **integer** 8-119 (0x48 → 72), 1-256 bytes |
+| `sniffy_bus_i2c_write` | `addr`, `data_hex`, `reg_size`?, `reg`? | |
+| `sniffy_bus_spi_transfer` | `cs`, `tx_hex` | Result `rx_hex` |
+| `sniffy_bus_i2c_periodic` / `sniffy_bus_spi_periodic` | …, `period_ms`, `acknowledge_unattended: true` | Runs on the board until `sniffy_bus_stop` |
+| `sniffy_bus_stop` | `bus`, `key`? | Stop tasks / capture (one task: `key` = address or CS) |
+| `sniffy_bus_release` | `bus` | End the session, free its pins |
+| `sniffy_bus_spi_resync` | — | Start a new group without CS; word alignment remains uncertain |
+| `sniffy_bus_get_records` | `after_cursor`?, `limit`? (≤1000), `bus`?, `host_epoch`? | Captured traffic and command log |
+| `sniffy_bus_set_live` / `sniffy_bus_next` | `live` / `bus`? | Automatic or one-shot record pull from the board |
+| `sniffy_bus_clear` | `target` (`view` or `device`), `bus` (device only) | |
+| `sniffy_bus_get_operation` | `operation_id` | Poll a pending operation |
+
+Board commands take `wait_ms` (default 2000, max 30000, 0 = do not wait)
+and return an **operation**: `state` is `succeeded` (see `result`),
+`failed` (see `error.name`, e.g. `NACK_ADDR`, `TIMEOUT`) or still `pending`
+(poll `sniffy_bus_get_operation`). A failed bus transaction is a normal
+result, not a tool error. Tool errors (`Error: ... [NAME]`) mean the request
+was refused: `INVALID_PARAM`, `NOT_CONNECTED`, `NOT_READY`, `UNSUPPORTED`,
+`RESOURCE` (pins held by another instrument), `STATE`, `BUSY`,
+`TASK_LIMIT`, `NO_TASK`, `PERIOD`, `UNATTENDED_NOT_ACKNOWLEDGED`.
+
+Rules:
+
+- **Hex** is plain hex digits, even count, spaces allowed: `"9f 00 00"`.
+  No `0x`. Integers must be JSON integers, never strings or booleans.
+- **Periodic tasks outlive you.** They keep running on the board if the
+  MCP client or the app disconnects. Only start one when asked, pass
+  `acknowledge_unattended: true`, and stop it with `sniffy_bus_stop`
+  before finishing.
+- **Records** are paged: pass the returned `next_cursor` as `after_cursor`.
+  `evicted: true` means rows were lost before you read them; `stale: true`
+  means the link was reset since the `host_epoch` you passed.
+- **Release** sessions you configured (`sniffy_bus_release`) so the pins are
+  free for other instruments.
+- I2C needs **external pull-ups**. On G474RE, SCL is PB8 (also BOOT0) and
+  SDA is PB9; the SPI listener can only follow the chip selects listed in
+  `spi.listener_cs` (CS0 = PB5 on G474RE). Listener rates have not yet been
+  validated on hardware.
+
+The CLI uses the client methods (`bus_i2c_read 72 2 wait=true`), which take
+`wait`/`timeout` (seconds) instead of `wait_ms`, and payloads as `data=` /
+`tx=`.
+
 ---
 
 ## Typical Workflows
@@ -642,6 +703,21 @@ I2C → `clock_freq`/`comm_type`/`addr_mode`/`address`.
 4. Stop both modules
 ```
 
+### Read an I2C sensor, then sniff an SPI bus
+
+```
+1. sniffy_bus_get_capabilities           → pins, sck_hz list, mode pairs
+2. sniffy_bus_configure {bus: "i2c", mode: "controller", speed_hz: 100000}
+3. sniffy_bus_i2c_scan                   → result.addresses_hex
+4. sniffy_bus_i2c_read {addr: 72, length: 2, reg_size: 1, reg: 0}
+   → state "succeeded": result.data_hex; "failed": error.name
+5. sniffy_bus_release {bus: "i2c"}
+6. sniffy_bus_listen {bus: "spi", spi_mode: 0, cs_input: 0, word_bits: 12}
+7. sniffy_bus_set_live {live: true}
+8. Loop: sniffy_bus_get_records {after_cursor: c, bus: "spi"} → c = next_cursor
+9. sniffy_bus_release {bus: "spi"}
+```
+
 ---
 
 ## Tips
@@ -659,4 +735,6 @@ I2C → `clock_freq`/`comm_type`/`addr_mode`/`address`.
 - All parameter changes you make are **visible in the GUI** in real time.
 - Integer parameters are encoded as **32-bit little-endian** on the wire;
   the `write_command_int` tool handles this.
+- The Bus instrument speaks a binary protocol; always use the
+  `sniffy_bus_*` tools, never `write_command`, for I2C / SPI.
 - The scope returns voltages in **Volts** and time in **seconds**.

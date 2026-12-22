@@ -9,6 +9,7 @@ param(
     [string]$QtWasm = 'C:\wasm-dev\Qt\6.12.1\wasm_singlethread',
     [string]$QtHost = 'C:/Qt/6.12.1/mingw_64',
     [string]$BuildDir = 'C:\wasm-dev\build-sniffy',
+    [switch]$BusTest,
     [switch]$Serve,
     [switch]$Package
 )
@@ -22,7 +23,7 @@ $cmake = Get-Command cmake -ErrorAction SilentlyContinue
 if (-not $cmake) { $env:PATH = 'C:\Qt\Tools\CMake_64\bin;' + $env:PATH }
 
 # qt-cmake is a .bat: go through cmd so "-DNAME=value" arguments are not split at "=".
-cmd /c "`"$QtWasm\bin\qt-cmake.bat`" -G Ninja -S `"$source`" -B `"$BuildDir`" -DCMAKE_BUILD_TYPE=Release -DQT_HOST_PATH=$QtHost -DSNIFFY_USE_PCH=OFF"
+cmd /c "`"$QtWasm\bin\qt-cmake.bat`" -G Ninja -S `"$source`" -B `"$BuildDir`" -DCMAKE_BUILD_TYPE=Release -DQT_HOST_PATH=$QtHost -DSNIFFY_USE_PCH=OFF -DSNIFFY_BUILD_BUS_TESTS=$($BusTest.IsPresent)"
 if ($LASTEXITCODE -ne 0) { throw 'Wasm configure failed' }
 cmake --build $BuildDir --parallel
 if ($LASTEXITCODE -ne 0) { throw 'Wasm build failed' }

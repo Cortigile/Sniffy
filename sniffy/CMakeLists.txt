@@ -363,6 +363,41 @@ if(SNIFFY_BUILD_PROTOCOL_CODEC_TESTS)
     add_test(NAME protocolcodec_tests COMMAND protocolcodec_tests -o -,txt)
 endif()
 
+option(SNIFFY_BUILD_BUS_TESTS "Build Bus instrument codec/controller unit tests" OFF)
+if(SNIFFY_BUILD_BUS_TESTS AND SNIFFY_PLATFORM_WEB)
+    file(GLOB bus_test_themes CONFIGURE_DEPENDS graphics/themes/*.cpp)
+    qt_add_executable(bus_web_test
+        ../tests/web/bus_web_test.cpp
+        communication/itransport.cpp communication/devicedescriptor.cpp communication/protocolcodec.cpp
+        platform/web/webtransport.cpp
+        modules/numberparser.cpp
+        modules/bus/buswire.cpp modules/bus/buscontroller.cpp modules/bus/busrecordmodel.cpp modules/bus/buswindow.cpp
+        gui/widgetbuttons.cpp gui/widgetselection.cpp gui/widgetseparator.cpp gui/widgettab.cpp gui/widgettextinput.cpp
+        graphics/graphics.cpp graphics/abstracttheme.cpp ${bus_test_themes} ${QRC_FILES}
+    )
+    target_include_directories(bus_web_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(bus_web_test PRIVATE Qt6::Widgets)
+    target_link_options(bus_web_test PRIVATE
+        "--js-library=${CMAKE_CURRENT_SOURCE_DIR}/platform/web/webserial.js"
+        "--pre-js=${CMAKE_CURRENT_SOURCE_DIR}/../spikes/wasm-webusb/mock-serial.js")
+    set_property(TARGET bus_web_test APPEND PROPERTY LINK_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/webserial.js"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../spikes/wasm-webusb/mock-serial.js")
+elseif(SNIFFY_BUILD_BUS_TESTS)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    enable_testing()
+    add_executable(bus_tests
+        ../tests/bus_test.cpp
+        communication/protocolcodec.cpp
+        modules/bus/buswire.cpp
+        modules/bus/busrecordmodel.cpp
+        modules/bus/buscontroller.cpp
+    )
+    target_include_directories(bus_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(bus_tests PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME bus_tests COMMAND bus_tests -o -,txt)
+endif()
+
 option(SNIFFY_BUILD_WEBSTLINK_TESTS "Register the Node tests of the browser (WebUSB) ST-Link flasher" OFF)
 if(SNIFFY_BUILD_WEBSTLINK_TESTS)
     find_program(NODE_EXECUTABLE node REQUIRED)

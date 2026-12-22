@@ -24,9 +24,11 @@ void setCurrentOpenPort(const QString &portName)
 
 } // namespace
 
-SerialLine::SerialLine(QObject *parent) : QObject(parent)
+SerialLine::SerialLine(QObject *parent) : QObject(parent), busFrameTimer(new QTimer(this))
 {
     buffer.reserve(8192);
+    busFrameTimer->setSingleShot(true);
+    connect(busFrameTimer, &QTimer::timeout, this, [this] { handleError(QSerialPort::ReadError); });
 }
 
 SerialLine::~SerialLine()
@@ -141,6 +143,7 @@ void SerialLine::openSerialLine(DeviceDescriptor desc){
 }
 
 void SerialLine::closeLine(quint64 requestId){
+    busFrameTimer->stop();
     if (serPort && serPort->isOpen()){
         serPort->flush();
         serPort->close();
@@ -162,13 +165,21 @@ void SerialLine::handleError(QSerialPort::SerialPortError error){
 
 
 void SerialLine::receiveData(QByteArray data){
-    const QList<QByteArray> frames = ProtocolCodec::appendAndExtractFrames(buffer, data);
+    bool lostFraming;
+    const auto frames = ProtocolCodec::appendAndExtractFrames(buffer, data, &lostFraming);
+    if (buffer.startsWith("BUS_"))
+        busFrameTimer->start(ProtocolCodec::busFrameTimeoutMs);
+    else
+        busFrameTimer->stop();
     for (const QByteArray &frame : frames)
         emit newMessage(frame);
+    if (lostFraming)
+        handleError(QSerialPort::ReadError);
 }
 
 void SerialLine::resetPort()
 {
+    busFrameTimer->stop();
     setCurrentOpenPort(QString());
     if (serPort){
         if(serPort->isOpen()){

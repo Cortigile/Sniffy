@@ -217,6 +217,45 @@ needs the same Qt, compiler-runtime, libusb, and ST-Link DLL directories on
 required to characterize DAC/ADC bandwidth, channel skew, settling, harmonic
 aliasing, absolute voltage calibration, and behavior on each board/firmware.
 
+## Bus instrument (I2C / SPI)
+
+```powershell
+cmake -S sniffy -B build-tests -DSNIFFY_BUILD_BUS_TESTS=ON -DSNIFFY_BUILD_PROTOCOL_CODEC_TESTS=ON -DSNIFFY_BUILD_AUTH_TESTS=ON
+cmake --build build-tests --target bus_tests protocolcodec_tests devicemediator_tests
+ctest --test-dir build-tests --output-on-failure -R "^(bus|protocolcodec|devicemediator)_tests$"
+```
+
+`bus_tests` decodes the golden replies from the firmware contract
+(`LEO_cube/Plans/Bus protocol contract.md`), parses the G474RE schema 2 capability frame and drives
+`BusController` with a fake transport: probe/unsupported/leftover-session handling, configure
+through the pin gate, request-ID correlation, timeouts and reconciliation, device failures,
+framing errors, access denial, word widths, first-batch losses, listener pull rotation and FIFO priority, paused/manual pulls,
+cursor paging and eviction of the shared history, and epoch reset on reconnect.
+`protocolcodec_tests` encodes the contract's golden `BUS_` requests and extracts length-prefixed
+`BUS_` replies from the mixed ASCII stream, including payloads that contain the delimiter or
+`BUS_`, fail-closed handling of a bad terminator or oversized length, and incomplete frames.
+In `devicemediator_tests`, the Bus cases check that only boards advertising a Bus port are probed,
+that Bus replies reach only the Bus module, that a session holds its pins until it is closed, and
+(`busBridgeTracksOperationsAndRejectsBadInput`) a real AgentBridge JSON-RPC round trip over a
+local socket: typed `INVALID_PARAM` / `UNATTENDED_NOT_ACKNOWLEDGED` errors before the instrument
+opens or any frame is sent, operation tracking to `succeeded` and to a failed `NACK_ADDR`, and the
+`write_command` guard against raw `BUS_` commands.
+
+The Python client and MCP tools are covered by `packages/sniffy_mcp/tests/test_bus.py`
+(standard library only; see the package README). None of these tests use a board; I2C/SPI
+timing, listener bit rates and pin behavior need bench testing.
+
+For Chromium, use the kit settings from `WEB_BUILD.md` and run
+`.\spikes\wasm-webusb\build-wasm.ps1 -BusTest -Serve`. Open
+`http://127.0.0.1:8090/bus_web_test.html`. The separate test executable uses the real Bus
+window, controller, WebTransport and a simulated Web Serial port. It needs neither a board
+nor a login. Only the test loads `mock-serial.js`; it is not included in the production package.
+Expect the title `PASS: Bus Web Serial` after fragmented identification, discovery, switching
+tabs, explicit 12-bit listener initialization, coalesced FIFO warning, Pause/Next, embedded
+delimiter and loss checks. During the first 100 batches, background/freeze the tab, then
+resume and inspect `window.busTest.pulls` (timestamps in ms) and `window.busTest.received`.
+There must be no catch-up burst or duplicate `INIT`. Reload to repeat.
+
 ## Updater
 
 Run from the repository root in Windows PowerShell 5.1 with matching Qt/MinGW toolchains.

@@ -6,6 +6,7 @@
 #include <QtSerialPort/QSerialPort>
 #include <QtSerialPort/QSerialPortInfo>
 #include <QThread>
+#include <QTimer>
 #include <QBuffer>
 #include <QDateTime>
 
@@ -56,6 +57,7 @@ private:
     void resetPort();
     QSerialPort *serPort = nullptr;
     QByteArray buffer;   // reused buffer to minimize allocs
+    QTimer *busFrameTimer;
 
     SerialPortReader *serialReader = nullptr; // owned via QObject parent
     SerialPortWriter *serialWriter = nullptr; // owned via QObject parent

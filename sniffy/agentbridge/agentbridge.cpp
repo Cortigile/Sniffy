@@ -38,6 +38,8 @@
 #include "modules/patterngenerator/patterngeneratorsettings.h"
 #include "modules/voltmeter/voltmeterwindow.h"
 #include "modules/voltmeter/voltmeter.h"
+#include "modules/bus/busmodule.h"
+#include "modules/bus/buscontroller.h"
 #include "gui/widgetselection.h"
 #include <QTabWidget>
 
@@ -653,10 +655,12 @@ QJsonObject AgentBridge::dispatch(const QByteArray &raw)
 
     QJsonObject result = it.value()(params);
 
-    // If the handler itself returned an error object, pass it through
-    if (result.contains(QStringLiteral("error")))
+    // A handler error is a string "error" (plus optional "code"/"data"); an object-valued
+    // "error" is ordinary result data, e.g. the failure details of a tracked Bus operation.
+    if (result.value(QStringLiteral("error")).isString())
         return makeError(id, result.value(QStringLiteral("code")).toInt(-32000),
-                         result.value(QStringLiteral("error")).toString());
+                         result.value(QStringLiteral("error")).toString(),
+                         result.value(QStringLiteral("data")));
 
     return makeResult(id, result);
 }
@@ -670,15 +674,18 @@ QJsonObject AgentBridge::makeResult(const QJsonValue &id, const QJsonValue &resu
     };
 }
 
-QJsonObject AgentBridge::makeError(const QJsonValue &id, int code, const QString &msg)
+QJsonObject AgentBridge::makeError(const QJsonValue &id, int code, const QString &msg, const QJsonValue &data)
 {
+    QJsonObject error{
+        {QStringLiteral("code"), code},
+        {QStringLiteral("message"), msg}
+    };
+    if (!data.isUndefined() && !data.isNull())
+        error.insert(QStringLiteral("data"), data);
     return QJsonObject{
         {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
         {QStringLiteral("id"), id},
-        {QStringLiteral("error"), QJsonObject{
-             {QStringLiteral("code"), code},
-             {QStringLiteral("message"), msg}
-         }}
+        {QStringLiteral("error"), error}
     };
 }
 
@@ -1007,6 +1014,13 @@ void AgentBridge::registerHandlers()
                 obj[QStringLiteral("pins")] = pins;
             }
 
+            if (auto *bus = qobject_cast<BusModule *>(m.data())) {
+                obj[QStringLiteral("capabilities")] = bus->controller()->capabilitiesJson();
+                obj[QStringLiteral("session_pins")] = QStringLiteral(
+                    "dynamic: Bus claims pins per configured session and releases them on bus_release; "
+                    "the conflicts list reflects only pins it holds right now. Use bus_* methods.");
+            }
+
             modulesArr.append(obj);
         }
         result[QStringLiteral("modules")] = modulesArr;
@@ -1310,6 +1324,9 @@ void AgentBridge::registerHandlers()
         QString cmdStr = p.value(QStringLiteral("command")).toString();
         if (cmdStr.isEmpty())
             return QJsonObject{{QStringLiteral("error"), QStringLiteral("Missing 'command'")}, {QStringLiteral("code"), -32602}};
+        if (cmdStr.trimmed().startsWith(QLatin1String("BUS_"), Qt::CaseInsensitive))
+            return QJsonObject{{QStringLiteral("error"), QStringLiteral("Bus frames are binary and session-tracked; use the bus_* methods instead of write_command")},
+                               {QStringLiteral("code"), -32602}};
 
         ITransport *transport = m_mediator->getComms();
         if (!transport)
@@ -1334,6 +1351,9 @@ void AgentBridge::registerHandlers()
 
         if (module.isEmpty() || feature.isEmpty())
             return QJsonObject{{QStringLiteral("error"), QStringLiteral("Missing prefix/feature")}, {QStringLiteral("code"), -32602}};
+        if (module.trimmed().startsWith(QLatin1String("BUS"), Qt::CaseInsensitive))
+            return QJsonObject{{QStringLiteral("error"), QStringLiteral("Bus frames are binary and session-tracked; use the bus_* methods instead of write_command_int")},
+                               {QStringLiteral("code"), -32602}};
 
         ITransport *transport = m_mediator->getComms();
         if (!transport)
@@ -2331,4 +2351,6 @@ void AgentBridge::registerHandlers()
         state[QStringLiteral("ok")] = true;
         return state;
     };
+
+    registerBusHandlers();
 }

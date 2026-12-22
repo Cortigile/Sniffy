@@ -18,12 +18,16 @@ Examples:
     python -m sniffy_mcp call spwm_set_frequency "Sync PWM" 0 5000
     python -m sniffy_mcp call arbgen_set_sweep "Arb. generator" true 100 10000 5
     python -m sniffy_mcp call arbgen_set_sweep "Arb. generator" true channel=1 scale=exponential mode=symmetric
+    python -m sniffy_mcp call bus_i2c_write 80 data=0012 wait=true
 """
 
 from __future__ import annotations
 
 import json
 import sys
+
+# Bus byte payloads are hex text; "0012" must not become the integer 12.
+_RAW_STRING_KEYS = frozenset({"data", "tx"})
 
 
 def _coerce(a: str):
@@ -64,7 +68,10 @@ def _cli_call(args: list[str]) -> None:
         positional_raw = [a for a in raw_args if "=" not in a]
         kw_raw = [a for a in raw_args if "=" in a]
         coerced = [_coerce(a) for a in positional_raw]
-        kwargs = {k: _coerce(v) for k, v in (a.split("=", 1) for a in kw_raw)}
+        kwargs = {
+            k: v if k in _RAW_STRING_KEYS else _coerce(v)
+            for k, v in (a.split("=", 1) for a in kw_raw)
+        }
 
         # connect_device takes keyword args: index (int) or name (str)
         if method_name == "connect_device" and len(coerced) == 1:

@@ -91,7 +91,7 @@ struct ResourceSet {
             s.gpioB = module->getGpioMaskB();
             s.gpioC = module->getGpioMaskC();
             s.gpioD = module->getGpioMaskD();
-            for (const auto &pin : module->getPinFunctions()) {
+            for (const auto &pin : module->resourcePinFunctions()) {
                 const QString name = pin.pin.trimmed().toUpper();
                 if (!name.isEmpty() && name != QLatin1String("-"))
                     s.pins.insert(name);
